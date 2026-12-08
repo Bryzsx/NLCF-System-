@@ -123,7 +123,11 @@ async function drawSignature(page) {
     await page.fill('input[name="date"]', "2026-10-24");
     await page.fill('input[name="time"]', "16:00");
     await page.click('button:has-text("Confirm Release")');
-    await page.waitForSelector("text=Equipment released", { timeout: 20000 });
+    // Scope to #custody: the terms paragraph also contains "equipment released"
+    await page.waitForSelector('#custody >> text=Equipment released', { timeout: 20000 });
+    await page.waitForSelector('button:has-text("Confirm Release")', {
+      state: "detached",
+    });
     log("release logged → status RELEASED");
 
     // Admin "Out on Loan" panel sees it
@@ -143,7 +147,10 @@ async function drawSignature(page) {
     const condReturn = await page.locator("text=released: Good").count();
     log("return form shows released condition", condReturn > 0);
     await page.click('button:has-text("Confirm Return")');
-    await page.waitForSelector("text=Equipment returned", { timeout: 20000 });
+    await page.waitForSelector('#custody >> text=Equipment returned', { timeout: 20000 });
+    await page.waitForSelector('button:has-text("Confirm Return")', {
+      state: "detached",
+    });
     log("return logged → status RETURNED");
 
     const returnShown = await page
@@ -268,14 +275,21 @@ async function drawSignature(page) {
       await page.waitForSelector(`text=${next}`, { timeout: 20000 });
     }
     await page.click('button:has-text("Confirm Release")');
-    await page.waitForSelector("text=Equipment released", { timeout: 20000 });
+    // Scope to #custody: the agreement terms also contain "equipment released"
+    await page.waitForSelector('#custody >> text=Equipment released', { timeout: 20000 });
+    await page.waitForSelector('button:has-text("Confirm Release")', {
+      state: "detached",
+    });
     await page.goto(`${BASE}/admin/inventory?status=OUT`);
     log("released item shows Out in inventory", (await page.locator(`text=${linkedName}`).count()) > 0);
     await page.goto(linkUrl);
     await page.waitForSelector('button:has-text("Confirm Return")');
     await page.selectOption('select[aria-label^="Return condition"]', "Damaged");
     await page.click('button:has-text("Confirm Return")');
-    await page.waitForSelector("text=Equipment returned", { timeout: 20000 });
+    await page.waitForSelector('#custody >> text=Equipment returned', { timeout: 20000 });
+    await page.waitForSelector('button:has-text("Confirm Return")', {
+      state: "detached",
+    });
     await page.goto(`${BASE}/admin/inventory?status=MAINTENANCE`);
     log("damaged return sends item to Maintenance", (await page.locator(`text=${linkedName}`).count()) > 0);
 
