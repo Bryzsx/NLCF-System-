@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
-import { canApprove, STATUS_META } from "@/lib/status";
+import { canApprove, isOverdue, STATUS_META, formatDate } from "@/lib/status";
 import { PageTitle, Panel, StatCard, greeting } from "@/components/ui";
 import { updateUserRole } from "./actions";
 
@@ -17,12 +17,13 @@ export const instant = false;
 export default async function AdminPage() {
   const admin = await requireAdmin();
 
-  const [users, requestCount, equipmentCount, outCount, pending] =
+  const [users, requestCount, equipmentCount, outCount, availableCount, pending, outOnLoan] =
     await Promise.all([
       prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
       prisma.borrowRequest.count(),
       prisma.equipment.count(),
       prisma.borrowRequest.count({ where: { status: "RELEASED" } }),
+      prisma.equipment.count({ where: { status: "AVAILABLE" } }),
       prisma.borrowRequest.findMany({
         where: {
           status: { in: ["PENDING_MUSIC_APPROVAL", "PENDING_DIRECTOR_APPROVAL"] },
@@ -30,7 +31,14 @@ export default async function AdminPage() {
         include: { submittedBy: true },
         orderBy: { updatedAt: "asc" },
       }),
+      prisma.borrowRequest.findMany({
+        where: { status: "RELEASED" },
+        include: { submittedBy: true },
+        orderBy: { dateFrom: "asc" },
+      }),
     ]);
+
+  const overdueList = outOnLoan.filter((r) => isOverdue(r));
 
   const canMusic = await canApprove(admin, "PENDING_MUSIC_APPROVAL");
   const canDirector = await canApprove(admin, "PENDING_DIRECTOR_APPROVAL");
@@ -69,16 +77,20 @@ export default async function AdminPage() {
               text: `${myApprovals.length} waiting for approval`,
               warn: myApprovals.length > 0,
             },
-            { text: `${outCount} equipment currently out`, warn: outCount > 0 },
+            {
+              text: `${overdueList.length} overdue return(s)`,
+              warn: overdueList.length > 0,
+            },
           ]}
         />
         <StatCard
           title="Equipment Inventory"
-          href="#inventory"
+          href="/admin/inventory"
+          cta="Manage inventory"
           items={[
             { text: `${equipmentCount} item(s) in inventory` },
-            { text: `${outCount} item(s) out on loan` },
-            { text: "Condition & overdue tracking — Phase 3" },
+            { text: `${availableCount} available now` },
+            { text: `${outCount} request(s) currently out`, warn: outCount > 0 },
           ]}
         />
       </div>
@@ -141,16 +153,50 @@ export default async function AdminPage() {
           </Panel>
         </div>
 
-        {/* Inventory placeholder */}
-        <Panel id="inventory" title="Equipment Inventory" badge={`${equipmentCount} items`}>
-          <div className="px-4 py-8 text-center text-sm text-zinc-500">
-            {equipmentCount === 0
-              ? "No equipment registered yet."
-              : `${equipmentCount} item(s) registered.`}
-            <p className="mt-1 text-xs text-zinc-400">
-              Inventory management arrives in Phase 3.
-            </p>
-          </div>
+        {/* Out on loan / overdue */}
+        <Panel
+          id="on-loan"
+          title="Out on Loan"
+          badge={`${outOnLoan.length} out`}
+        >
+          {outOnLoan.length === 0 ? (
+            <div className="px-4 py-8 text-center text-sm text-zinc-500">
+              Nothing is currently out on loan.
+            </div>
+          ) : (
+            <ul className="divide-y divide-zinc-100">
+              {outOnLoan.map((r) => {
+                const late = isOverdue(r);
+                return (
+                  <li key={r.id}>
+                    <Link
+                      href={`/dashboard/requests/${r.id}`}
+                      className="flex items-center justify-between px-4 py-3 transition-colors hover:bg-zinc-50"
+                    >
+                      <div>
+                        <p className="text-sm font-medium text-zinc-900">
+                          {r.reference}
+                        </p>
+                        <p className="text-xs text-zinc-500">
+                          {r.submittedBy.name ?? r.submittedBy.email} · due{" "}
+                          {formatDate(r.dateTo ?? r.dateFrom)}
+                        </p>
+                      </div>
+                      {late ? (
+                        <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
+                          ⚠ Overdue
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-cyan-100 px-2.5 py-0.5 text-xs font-medium text-cyan-700">
+                          Out
+                        </span>
+                      )}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </Panel>
       </div>
 

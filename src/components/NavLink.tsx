@@ -16,10 +16,12 @@ export default function NavLink({
   className?: string;
 }) {
   const pathname = usePathname();
+  const base = href.split("#")[0];
   const active =
     href === "/dashboard"
       ? pathname === "/dashboard"
-      : pathname.startsWith(href.split("#")[0]);
+      : pathname === base ||
+        (base !== "/admin" && pathname.startsWith(`${base}/`));
 
   return (
     <Link

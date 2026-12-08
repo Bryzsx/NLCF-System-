@@ -75,7 +75,8 @@ src/lib/session.ts        # requireUser / requireAdmin helpers
 src/app/page.tsx          # Home = login screen (centered card)
 src/app/login/            # Sign-in page + server actions
 src/app/dashboard/        # User dashboard (my requests)
-src/app/admin/            # Admin panel (users, coming: approvals/inventory/reports)
+src/app/admin/            # Admin panel (users, approvals, out-on-loan)
+src/app/admin/inventory/  # Equipment inventory CRUD
 src/components/TopBar.tsx # Shared navigation
 ```
 
@@ -83,7 +84,7 @@ src/components/TopBar.tsx # Shared navigation
 
 - [x] **Phase 1** — Auth (Google), roles, user + admin dashboards
 - [x] **Phase 2** — Borrowing request form, e-signatures, approval chain
-- [ ] **Phase 3** — Release/return custody log, equipment inventory, overdue tracking
+- [x] **Phase 3** — Release/return custody log, equipment inventory, overdue tracking
 - [ ] **Phase 4** — Borrower history, PDF export of the agreement, reports
 - [ ] **Phase 5** — Deploy (Vercel + hosted database), go live
 

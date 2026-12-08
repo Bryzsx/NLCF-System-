@@ -40,6 +40,12 @@ const UsersIcon = (
   </svg>
 );
 
+const BoxIcon = (
+  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M21 8 12 3 3 8v8l9 5 9-5V8zM3 8l9 5 9-5M12 13v8" />
+  </svg>
+);
+
 /**
  * App layout: blue top bar (logo + date), left sidebar nav, content, footer.
  * Reference: AdminLTE-style dashboard.
@@ -75,6 +81,7 @@ export default function AppShell({
     <>
       <NavLink href="/admin" label="Control Panel" icon={ShieldIcon} />
       <NavLink href="/admin#users" label="Users and Roles" icon={UsersIcon} />
+      <NavLink href="/admin/inventory" label="Equipment Inventory" icon={BoxIcon} />
     </>
   );
 

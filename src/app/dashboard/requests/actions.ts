@@ -1,8 +1,8 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import { requireUser } from "@/lib/session";
-import { canApprove, signerRoleFor } from "@/lib/status";
+import { requireUser, requireAdmin } from "@/lib/session";
+import { canApprove, signerRoleFor, formatDate } from "@/lib/status";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 
@@ -179,5 +179,106 @@ export async function rejectRequest(formData: FormData) {
   });
 
   revalidatePath(`/dashboard/requests/${requestId}`);
+  redirect(`/dashboard/requests/${requestId}`);
+}
+
+// ─── Phase 3: custody — release & return ─────────────────────────
+
+/** Custodian releases equipment: APPROVED → RELEASED (+ custody log). */
+export async function releaseEquipment(formData: FormData) {
+  const user = await requireAdmin();
+
+  const requestId = String(formData.get("requestId") ?? "");
+  const date = String(formData.get("date") ?? "").trim();
+  const time = String(formData.get("time") ?? "").trim();
+
+  const request = await prisma.borrowRequest.findUnique({
+    where: { id: requestId },
+  });
+  if (!request) redirect("/admin");
+  if (request.status !== "APPROVED") {
+    redirect(`/dashboard/requests/${requestId}`);
+  }
+
+  await prisma.$transaction([
+    prisma.custodyLog.create({
+      data: {
+        requestId,
+        type: "RELEASE",
+        actorId: user.id,
+        actorName: user.name ?? user.email ?? "Custodian",
+        date: date || formatDate(new Date()),
+        time: time || null,
+      },
+    }),
+    prisma.borrowRequest.update({
+      where: { id: requestId },
+      data: { status: "RELEASED" },
+    }),
+  ]);
+
+  revalidatePath(`/dashboard/requests/${requestId}`);
+  revalidatePath("/admin");
+  redirect(`/dashboard/requests/${requestId}`);
+}
+
+const RETURN_STATUSES = ["COMPLETE_GOOD", "COMPLETE_ISSUES", "INCOMPLETE", "DAMAGED"];
+
+/** Custodian checks equipment back in: RELEASED → RETURNED (+ custody log). */
+export async function returnEquipment(formData: FormData) {
+  const user = await requireAdmin();
+
+  const requestId = String(formData.get("requestId") ?? "");
+  const date = String(formData.get("date") ?? "").trim();
+  const time = String(formData.get("time") ?? "").trim();
+  const status = String(formData.get("returnStatus") ?? "COMPLETE_GOOD");
+  const remarks = String(formData.get("remarks") ?? "").trim();
+
+  const request = await prisma.borrowRequest.findUnique({
+    where: { id: requestId },
+    include: { equipmentItems: true },
+  });
+  if (!request) redirect("/admin");
+  if (request.status !== "RELEASED") {
+    redirect(`/dashboard/requests/${requestId}`);
+  }
+
+  const returnStatus = RETURN_STATUSES.includes(status) ? status : "COMPLETE_GOOD";
+
+  // Per-item condition upon return (selects named return-<itemId>)
+  const itemUpdates = request.equipmentItems.map((item) => {
+    const value = String(formData.get(`return-${item.id}`) ?? "");
+    const condition =
+      value === "Fair" || value === "Poor" || value === "Damaged"
+        ? value
+        : item.conditionRelease;
+    return prisma.requestEquipment.update({
+      where: { id: item.id },
+      data: { conditionReturn: condition },
+    });
+  });
+
+  await prisma.$transaction([
+    ...itemUpdates,
+    prisma.custodyLog.create({
+      data: {
+        requestId,
+        type: "RETURN",
+        actorId: user.id,
+        actorName: user.name ?? user.email ?? "Custodian",
+        date: date || formatDate(new Date()),
+        time: time || null,
+        status: returnStatus,
+        remarks: remarks || null,
+      },
+    }),
+    prisma.borrowRequest.update({
+      where: { id: requestId },
+      data: { status: "RETURNED" },
+    }),
+  ]);
+
+  revalidatePath(`/dashboard/requests/${requestId}`);
+  revalidatePath("/admin");
   redirect(`/dashboard/requests/${requestId}`);
 }

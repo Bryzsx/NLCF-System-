@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
-import { signAsBorrower, approveRequest, rejectRequest } from "../actions";
+import { signAsBorrower, approveRequest, rejectRequest, releaseEquipment, returnEquipment } from "../actions";
 import SignaturePad from "@/components/SignaturePad";
 import {
   STATUS_FLOW,
@@ -11,6 +11,8 @@ import {
   SIGNER_LABELS,
   canApprove,
   signerRoleFor,
+  isOverdue,
+  RETURN_LABELS,
   formatDate,
   formatTime,
 } from "@/lib/status";
@@ -34,6 +36,7 @@ export default async function RequestDetailPage({
     include: {
       equipmentItems: true,
       signatures: { include: { user: true }, orderBy: { signedAt: "asc" } },
+      custodyLogs: { orderBy: { createdAt: "asc" } },
       submittedBy: true,
     },
   });
@@ -48,6 +51,8 @@ export default async function RequestDetailPage({
   const currentStep = meta.step;
   const pendingApproverRole = signerRoleFor(request.status);
   const mayApprove = await canApprove(user, request.status);
+  const isAdmin = user.role === "ADMIN";
+  const overdue = isOverdue(request);
   const borrowerSig = request.signatures.find((s) => s.signerRole === "BORROWER");
   const musicSig = request.signatures.find((s) => s.signerRole === "MUSIC_LEADER");
   const directorSig = request.signatures.find((s) => s.signerRole === "WORSHIP_DIRECTOR");
@@ -90,6 +95,14 @@ export default async function RequestDetailPage({
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
           <span className="font-semibold">Rejected:</span>{" "}
           {request.rejectionReason}
+        </div>
+      )}
+
+      {overdue && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+          ⚠ Overdue — equipment was due back{" "}
+          {formatDate(request.dateTo ?? request.dateFrom)} and has not been
+          returned yet.
         </div>
       )}
 
@@ -313,20 +326,202 @@ export default async function RequestDetailPage({
           )}
         </section>
 
-        {/* Release & return — Phase 3 */}
+        {/* Release & return custody */}
         <section className="mt-8 border-t border-zinc-200 pt-6">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-zinc-900">
-              EQUIPMENT RELEASE AND RETURN
-            </h3>
-            <span className="rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-medium uppercase text-zinc-500">
-              Phase 3
-            </span>
-          </div>
-          <p className="mt-2 text-sm italic text-zinc-500">
-            Custodian release/return logging will be added in Phase 3. Return
-            conditions will appear in the table above.
-          </p>
+          <h3 className="text-sm font-bold text-zinc-900">
+            EQUIPMENT RELEASE AND RETURN
+          </h3>
+
+          {/* Release form — custodian logs hand-out when APPROVED */}
+          {request.status === "APPROVED" && isAdmin && (
+            <form
+              action={releaseEquipment}
+              className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50/60 p-4"
+            >
+              <p className="text-sm font-semibold text-emerald-800">
+                Log equipment release
+              </p>
+              <p className="mt-0.5 text-xs text-emerald-700">
+                Custodian: {user.name ?? user.email} — confirms the equipment
+                was handed to the borrower.
+              </p>
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                <input type="hidden" name="requestId" value={request.id} />
+                <label className="text-xs font-medium text-zinc-600">
+                  Date
+                  <input
+                    type="date"
+                    name="date"
+                    required
+                    className="mt-1 block rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm"
+                  />
+                </label>
+                <label className="text-xs font-medium text-zinc-600">
+                  Time
+                  <input
+                    type="time"
+                    name="time"
+                    className="mt-1 block rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  className="rounded bg-success px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+                >
+                  Confirm Release →
+                </button>
+              </div>
+            </form>
+          )}
+
+          {request.status === "APPROVED" && !isAdmin && (
+            <p className="mt-3 text-sm italic text-zinc-500">
+              Approved — awaiting equipment release by the custodian.
+            </p>
+          )}
+
+          {/* Return form — custodian checks equipment back in when RELEASED */}
+          {request.status === "RELEASED" && isAdmin && (
+            <form
+              action={returnEquipment}
+              className="mt-4 rounded-lg border border-amber-200 bg-amber-50/60 p-4"
+            >
+              <p className="text-sm font-semibold text-amber-800">
+                Check equipment back in
+              </p>
+              <input type="hidden" name="requestId" value={request.id} />
+
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                <label className="text-xs font-medium text-zinc-600">
+                  Date
+                  <input
+                    type="date"
+                    name="date"
+                    required
+                    className="mt-1 block rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm"
+                  />
+                </label>
+                <label className="text-xs font-medium text-zinc-600">
+                  Time
+                  <input
+                    type="time"
+                    name="time"
+                    className="mt-1 block rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm"
+                  />
+                </label>
+                <label className="text-xs font-medium text-zinc-600">
+                  Overall status
+                  <select
+                    name="returnStatus"
+                    defaultValue="COMPLETE_GOOD"
+                    className="mt-1 block rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm"
+                  >
+                    <option value="COMPLETE_GOOD">Complete — all good</option>
+                    <option value="COMPLETE_ISSUES">Complete — with issues</option>
+                    <option value="INCOMPLETE">Incomplete (missing items)</option>
+                    <option value="DAMAGED">Damaged</option>
+                  </select>
+                </label>
+              </div>
+
+              {/* Per-item condition upon return */}
+              <div className="mt-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-zinc-600">
+                  Condition upon return
+                </p>
+                <div className="mt-2 space-y-2">
+                  {request.equipmentItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-3 rounded border border-zinc-200 bg-white px-3 py-2"
+                    >
+                      <span className="text-sm text-zinc-700">
+                        <span className="font-medium">{item.qty}×</span>{" "}
+                        {item.itemName}{" "}
+                        <span className="text-xs text-zinc-400">
+                          (released: {item.conditionRelease})
+                        </span>
+                      </span>
+                      <select
+                        name={`return-${item.id}`}
+                        defaultValue={item.conditionRelease}
+                        className="rounded border border-zinc-300 px-2 py-1 text-xs"
+                      >
+                        <option>Good</option>
+                        <option>Fair</option>
+                        <option>Poor</option>
+                        <option>Damaged</option>
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <label className="mt-3 block text-xs font-medium text-zinc-600">
+                Remarks
+                <textarea
+                  name="remarks"
+                  rows={2}
+                  placeholder="Missing accessories, damage notes, cleaning needed…"
+                  className="mt-1 block w-full rounded border border-zinc-300 bg-white px-3 py-2 text-sm"
+                />
+              </label>
+
+              <button
+                type="submit"
+                className="mt-3 rounded bg-success px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+              >
+                Confirm Return ✓
+              </button>
+            </form>
+          )}
+
+          {request.status === "RELEASED" && !isAdmin && (
+            <p className="mt-3 text-sm italic text-zinc-500">
+              Equipment is out — awaiting return check-in by the custodian.
+            </p>
+          )}
+
+          {/* Custody log history */}
+          {request.custodyLogs.length > 0 && (
+            <div className="mt-4 space-y-2">
+              {request.custodyLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className={`rounded-lg border px-4 py-3 text-sm ${
+                    log.type === "RELEASE"
+                      ? "border-emerald-200 bg-emerald-50/50"
+                      : "border-blue-200 bg-blue-50/50"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold text-zinc-900">
+                      {log.type === "RELEASE"
+                        ? "✓ Equipment released"
+                        : "✓ Equipment returned"}
+                      {log.status && (
+                        <span className="ml-2 font-normal text-zinc-600">
+                          ({RETURN_LABELS[log.status] ?? log.status})
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-xs text-zinc-500">
+                      {log.date}
+                      {log.time ? ` · ${formatTime(log.time)}` : ""}
+                    </p>
+                  </div>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    Logged by {log.actorName}
+                  </p>
+                  {log.remarks && (
+                    <p className="mt-1 text-sm text-zinc-700">
+                      Remarks: {log.remarks}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         <footer className="mt-8 border-t border-zinc-200 pt-4 text-center text-xs text-zinc-400">

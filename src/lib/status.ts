@@ -51,6 +51,13 @@ export const SIGNER_LABELS: Record<string, string> = {
   WORSHIP_DIRECTOR: "Worship Ministry Director",
 };
 
+export const RETURN_LABELS: Record<string, string> = {
+  COMPLETE_GOOD: "Complete — all good",
+  COMPLETE_ISSUES: "Complete — with issues",
+  INCOMPLETE: "Incomplete",
+  DAMAGED: "Damaged",
+};
+
 export function formatDate(d: Date | string) {
   const date = typeof d === "string" ? new Date(d) : d;
   return date.toLocaleDateString("en-US", {
@@ -106,4 +113,18 @@ export function signerRoleFor(status: string): string | null {
   if (status === "PENDING_MUSIC_APPROVAL") return "MUSIC_LEADER";
   if (status === "PENDING_DIRECTOR_APPROVAL") return "WORSHIP_DIRECTOR";
   return null;
+}
+
+/** Overdue = equipment out (RELEASED) and the use date has passed. */
+export function isOverdue(r: {
+  status: string;
+  dateFrom: Date;
+  dateTo: Date | null;
+}): boolean {
+  if (r.status !== "RELEASED") return false;
+  const due = r.dateTo ?? r.dateFrom;
+  // grace: considered overdue only after the end of the due day
+  const endOfDay = new Date(due);
+  endOfDay.setHours(23, 59, 59, 999);
+  return endOfDay.getTime() < Date.now();
 }

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
-import { STATUS_META, formatDate } from "@/lib/status";
+import { STATUS_META, isOverdue, formatDate } from "@/lib/status";
 import { PageTitle, Panel, StatCard, greeting } from "@/components/ui";
 
 export const instant = false;
@@ -51,7 +51,7 @@ export default async function DashboardPage() {
         { text: "Approval chain tracked automatically" },
       ]}
     />,
-    ...(user.role === "ADMIN"
+            ...(user.role === "ADMIN"
       ? [
           <StatCard
             key="admin"
@@ -60,7 +60,7 @@ export default async function DashboardPage() {
             items={[
               { text: "Approve pending requests" },
               { text: "Manage users and roles" },
-              { text: "Custody & inventory (Phase 3)" },
+              { text: "Custody log & inventory" },
             ]}
           />,
         ]
@@ -123,6 +123,11 @@ export default async function DashboardPage() {
                         >
                           {meta.label}
                         </span>
+                        {isOverdue(r) && (
+                          <span className="ml-1.5 inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
+                            ⚠ Overdue
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-2.5 text-right">
                         <Link

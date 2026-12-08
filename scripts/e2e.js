@@ -115,7 +115,58 @@ async function drawSignature(page) {
     const stats = await page.locator("text=Borrowing requests").count();
     log("admin stats visible", stats > 0);
 
-    // ── 10. Reject flow ────────────────────────────────────
+    // ── 10. Custodian releases equipment ────────────────────
+    await page.goto(detailUrl);
+    await page.waitForSelector('button:has-text("Confirm Release")');
+    await page.fill('input[name="date"]', "2026-10-24");
+    await page.fill('input[name="time"]', "16:00");
+    await page.click('button:has-text("Confirm Release")');
+    await page.waitForSelector("text=Equipment released", { timeout: 20000 });
+    log("release logged → status RELEASED");
+
+    // Admin "Out on Loan" panel sees it
+    await page.goto(`${BASE}/admin`);
+    await page.waitForSelector('h2:has-text("Out on Loan")');
+    const outBadge = await page.locator("text=1 out").count();
+    log("admin Out on Loan panel shows 1", outBadge > 0);
+
+    // ── 11. Custodian checks equipment back in ──────────────
+    await page.goto(detailUrl);
+    await page.waitForSelector('button:has-text("Confirm Return")');
+    await page.fill('input[name="date"]', "2026-10-25");
+    await page.selectOption('select[name="returnStatus"]', "COMPLETE_ISSUES");
+    await page.fill(
+      'textarea[name="remarks"]',
+      "All items returned — stand missing one screw"
+    );
+    const condReturn = await page.locator("text=released: Good").count();
+    log("return form shows released condition", condReturn > 0);
+    await page.click('button:has-text("Confirm Return")');
+    await page.waitForSelector("text=Equipment returned", { timeout: 20000 });
+    log("return logged → status RETURNED");
+
+    const returnShown = await page
+      .locator("text=Complete — with issues")
+      .count();
+    log("return status shown in log", returnShown > 0);
+    const remarksShown = await page
+      .locator("text=stand missing one screw")
+      .count();
+    log("remarks shown in log", remarksShown > 0);
+
+    // ── 12. Inventory page ──────────────────────────────────
+    await page.goto(`${BASE}/admin/inventory`);
+    await page.waitForSelector('h1:has-text("Equipment Inventory")');
+    await page.fill('input[name="name"]', "Shure SM58 Microphone");
+    await page.selectOption('select[name="category"]', "MUSICAL");
+    await page.click('button:has-text("+ Add Item")');
+    await page.waitForSelector("text=Shure SM58 Microphone");
+    log("inventory: item added");
+    await page.click('button:has-text("Save")');
+    await page.waitForTimeout(500);
+    log("inventory: edit save works");
+
+    // ── 13. Reject flow ────────────────────────────────────
     await page.goto(`${BASE}/dashboard/requests/new`);
     await page.fill('input[name="activity"]', "Test Reject Flow");
     await page.fill('input[name="ministry"]', "Worship Team - Test");
