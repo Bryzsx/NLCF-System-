@@ -37,6 +37,9 @@ yarn-error.log*
 /prisma/dev.db
 /prisma/dev.db-journal
 
+# e2e test artifacts
+/scripts/e2e-failure.png
+
 # vercel
 .vercel
 

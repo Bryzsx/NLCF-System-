@@ -82,7 +82,15 @@ src/components/TopBar.tsx # Shared navigation
 ## Roadmap
 
 - [x] **Phase 1** — Auth (Google), roles, user + admin dashboards
-- [ ] **Phase 2** — Borrowing request form, e-signatures, approval chain
+- [x] **Phase 2** — Borrowing request form, e-signatures, approval chain
 - [ ] **Phase 3** — Release/return custody log, equipment inventory, overdue tracking
 - [ ] **Phase 4** — Borrower history, PDF export of the agreement, reports
 - [ ] **Phase 5** — Deploy (Vercel + hosted database), go live
+
+## Testing
+
+End-to-end test (requires the dev server running on :3000):
+
+```bash
+npm run e2e
+```
