@@ -72,7 +72,7 @@ src/auth.ts               # NextAuth config (Google + dev login, roles)
 src/proxy.ts              # Route protection (Next 16 "middleware")
 src/lib/prisma.ts         # Prisma client (SQLite driver adapter)
 src/lib/session.ts        # requireUser / requireAdmin helpers
-src/app/page.tsx          # Landing page
+src/app/page.tsx          # Home = login screen (centered card)
 src/app/login/            # Sign-in page + server actions
 src/app/dashboard/        # User dashboard (my requests)
 src/app/admin/            # Admin panel (users, coming: approvals/inventory/reports)

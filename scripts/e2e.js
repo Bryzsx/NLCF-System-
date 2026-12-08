@@ -48,7 +48,7 @@ async function drawSignature(page) {
     await page.goto(`${BASE}/login`);
     await page.fill('input[name="email"]', "bryce@gmail.com");
     await page.fill('input[name="name"]', "Bryce Corvera");
-    await page.click('button:has-text("Sign in (dev)")');
+    await page.click('button:has-text("Sign In")');
     await page.waitForURL("**/dashboard", { timeout: 30000 });
     log("dev login → /dashboard", page.url().includes("/dashboard"));
 
