@@ -122,3 +122,10 @@ End-to-end test (requires the dev server running on :3000):
 ```bash
 npm run e2e
 ```
+
+The test cleans up the data it creates when it passes. To remove leftover test
+data manually (requests named "Test …", inventory items named "E2E …"):
+
+```bash
+npm run db:clear-test
+```

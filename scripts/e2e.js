@@ -158,10 +158,10 @@ async function drawSignature(page) {
     // ── 12. Inventory page ──────────────────────────────────
     await page.goto(`${BASE}/admin/inventory`);
     await page.waitForSelector('h1:has-text("Equipment Inventory")');
-    await page.fill('input[name="name"]', "Shure SM58 Microphone");
+    await page.fill('input[name="name"]', "E2E Test Microphone");
     await page.selectOption('select[name="category"]', "MUSICAL");
     await page.click('button:has-text("+ Add item")');
-    await page.waitForSelector("text=Shure SM58 Microphone");
+    await page.waitForSelector("text=E2E Test Microphone");
     log("inventory: item added");
     await page.click('button:has-text("Save")');
     await page.waitForTimeout(500);
@@ -310,5 +310,10 @@ async function drawSignature(page) {
     process.exitCode = 1;
   } finally {
     await browser.close();
+  }
+
+  // Leave the database clean after a passing run (keep data to debug failures)
+  if (!process.exitCode && !process.env.KEEP_TEST_DATA) {
+    require("./clear-test-data.js");
   }
 })();
