@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { isGoogleConfigured, isDevLoginEnabled } from "@/auth";
 import { signInWithGoogle, devLogin } from "@/app/login/actions";
 
@@ -19,9 +20,14 @@ export default function LoginScreen({
       <div className="w-full max-w-[380px]">
         {/* Logo + title */}
         <div className="mb-8 flex flex-col items-center text-center">
-          <span className="flex h-20 w-20 items-center justify-center rounded-full border-4 border-white bg-indigo-600 text-xl font-bold tracking-tight text-white shadow-md">
-            NLCF
-          </span>
+          <Image
+            src="/nlcf-logo.jpg"
+            alt="NLCF logo"
+            width={96}
+            height={96}
+            className="h-24 w-24 rounded-full object-cover ring-4 ring-white shadow-md"
+            priority
+          />
           <h1 className="mt-5 text-3xl font-bold tracking-tight text-zinc-800">
             NLCF Worship Ministry
           </h1>

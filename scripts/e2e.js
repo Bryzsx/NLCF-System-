@@ -53,7 +53,7 @@ async function drawSignature(page) {
     log("dev login → /dashboard", page.url().includes("/dashboard"));
 
     // ── 2. New request form ────────────────────────────────
-    await page.click('a:has-text("+ New Request")');
+    await page.locator('aside a:has-text("New Request")').click();
     await page.waitForURL("**/requests/new");
     await page.fill('input[name="activity"]', "Test E2E Church Anniversary");
     await page.fill('input[name="ministry"]', "Multimedia Ministry - Test");
@@ -105,8 +105,8 @@ async function drawSignature(page) {
 
     // ── 9. Admin panel ─────────────────────────────────────
     await page.goto(`${BASE}/admin`);
-    await page.waitForSelector('h1:has-text("Admin Panel")');
-    await page.waitForSelector('text=Nothing waiting on you');
+    await page.waitForSelector('h1:has-text("Control Panel")');
+    await page.waitForSelector('text=Nothing is waiting for approval');
     await page.waitForSelector('text=Test E2E Church Anniversary', {
       state: "detached",
     });

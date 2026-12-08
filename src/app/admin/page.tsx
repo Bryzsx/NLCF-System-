@@ -1,9 +1,8 @@
-// Auth-dependent pages render at request time (Next 16 blocking route)
-export const instant = false;
 import Link from "next/link";
 import { requireAdmin } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
-import { canApprove, STATUS_META, formatDate } from "@/lib/status";
+import { canApprove, STATUS_META } from "@/lib/status";
+import { PageTitle, Panel, StatCard, greeting } from "@/components/ui";
 import { updateUserRole } from "./actions";
 
 const LEADER_TITLES = [
@@ -13,26 +12,25 @@ const LEADER_TITLES = [
   { value: "TREASURER", label: "Treasurer" },
 ];
 
-const PLACEHOLDER_SECTIONS = [
-  { title: "Custody: Release & Return", desc: "Log equipment in/out — Phase 3" },
-  { title: "Equipment Inventory", desc: "Manage gear catalog — Phase 3" },
-  { title: "Borrower Tracking", desc: "History per person/ministry — Phase 4" },
-  { title: "Reports", desc: "Borrow frequency, damage log, outstanding — Phase 4" },
-];
+export const instant = false;
 
 export default async function AdminPage() {
   const admin = await requireAdmin();
 
-  const [users, requestCount, equipmentCount, pending] = await Promise.all([
-    prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
-    prisma.borrowRequest.count(),
-    prisma.equipment.count(),
-    prisma.borrowRequest.findMany({
-      where: { status: { in: ["PENDING_MUSIC_APPROVAL", "PENDING_DIRECTOR_APPROVAL"] } },
-      include: { submittedBy: true },
-      orderBy: { updatedAt: "asc" },
-    }),
-  ]);
+  const [users, requestCount, equipmentCount, outCount, pending] =
+    await Promise.all([
+      prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
+      prisma.borrowRequest.count(),
+      prisma.equipment.count(),
+      prisma.borrowRequest.count({ where: { status: "RELEASED" } }),
+      prisma.borrowRequest.findMany({
+        where: {
+          status: { in: ["PENDING_MUSIC_APPROVAL", "PENDING_DIRECTOR_APPROVAL"] },
+        },
+        include: { submittedBy: true },
+        orderBy: { updatedAt: "asc" },
+      }),
+    ]);
 
   const canMusic = await canApprove(admin, "PENDING_MUSIC_APPROVAL");
   const canDirector = await canApprove(admin, "PENDING_DIRECTOR_APPROVAL");
@@ -42,127 +40,158 @@ export default async function AdminPage() {
       (r.status === "PENDING_DIRECTOR_APPROVAL" && canDirector)
   );
 
+  const adminCount = users.filter((u) => u.role === "ADMIN").length;
+  const firstName = admin.name?.split(" ")[0] ?? "Admin";
+
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-semibold text-zinc-900">Admin Panel</h1>
-        <p className="mt-1 text-sm text-zinc-600">
-          Manage users, approvals, inventory, and reports.
-        </p>
+    <div>
+      <PageTitle title="Control Panel" subtitle={greeting(firstName)} />
+
+      {/* Stat cards */}
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <StatCard
+          title="Users and Roles"
+          href="#users"
+          cta="Manage users"
+          items={[
+            { text: `${users.length} registered user(s)` },
+            { text: `${adminCount} admin(s)` },
+            { text: `${users.length - adminCount} member(s)` },
+          ]}
+        />
+        <StatCard
+          title="Borrowing Requests"
+          href="#approvals"
+          cta="View approvals"
+          items={[
+            { text: `${requestCount} total request(s)` },
+            {
+              text: `${myApprovals.length} waiting for approval`,
+              warn: myApprovals.length > 0,
+            },
+            { text: `${outCount} equipment currently out`, warn: outCount > 0 },
+          ]}
+        />
+        <StatCard
+          title="Equipment Inventory"
+          href="#inventory"
+          items={[
+            { text: `${equipmentCount} item(s) in inventory` },
+            { text: `${outCount} item(s) out on loan` },
+            { text: "Condition & overdue tracking — Phase 3" },
+          ]}
+        />
       </div>
 
-      {/* Stats */}
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-zinc-200 bg-white p-5">
-          <p className="text-sm text-zinc-500">Registered users</p>
-          <p className="mt-1 text-3xl font-semibold text-zinc-900">
-            {users.length}
-          </p>
+      {/* Approvals */}
+      <div className="mb-6 grid gap-6 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          <Panel id="approvals" title="For your approval" badge={`${myApprovals.length} waiting`}>
+            {myApprovals.length === 0 ? (
+              <div className="px-4 py-10 text-center">
+                <p className="text-2xl" aria-hidden>✓</p>
+                <p className="mt-1 text-sm text-zinc-500">
+                  Nothing is waiting for approval.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-zinc-200 bg-zinc-50 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                      <th className="px-4 py-2.5">Borrower</th>
+                      <th className="px-4 py-2.5">Request</th>
+                      <th className="px-4 py-2.5">Status</th>
+                      <th className="px-4 py-2.5 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100">
+                    {myApprovals.map((r) => {
+                      const meta = STATUS_META[r.status]!;
+                      return (
+                        <tr key={r.id} className="hover:bg-zinc-50">
+                          <td className="px-4 py-2.5 font-medium text-zinc-900">
+                            {r.submittedBy.name ?? r.submittedBy.email}
+                          </td>
+                          <td className="px-4 py-2.5 text-zinc-700">
+                            {r.reference} — {r.activity}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <span
+                              className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${meta.cls}`}
+                            >
+                              {meta.label}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <Link
+                              href={`/dashboard/requests/${r.id}`}
+                              className="font-semibold text-brand hover:underline"
+                            >
+                              Review →
+                            </Link>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Panel>
         </div>
-        <div className="rounded-xl border border-zinc-200 bg-white p-5">
-          <p className="text-sm text-zinc-500">Borrowing requests</p>
-          <p className="mt-1 text-3xl font-semibold text-zinc-900">
-            {requestCount}
-          </p>
-        </div>
-        <div className="rounded-xl border border-zinc-200 bg-white p-5">
-          <p className="text-sm text-zinc-500">Equipment items</p>
-          <p className="mt-1 text-3xl font-semibold text-zinc-900">
-            {equipmentCount}
-          </p>
-        </div>
-      </div>
 
-      {/* Approvals queue */}
-      <div className="rounded-xl border border-zinc-200 bg-white">
-        <div className="border-b border-zinc-100 px-5 py-4">
-          <h2 className="text-sm font-semibold text-zinc-900">
-            Awaiting My Approval
-          </h2>
-          <p className="mt-0.5 text-xs text-zinc-500">
-            Open a request to review the agreement and sign.
-          </p>
-        </div>
-        {myApprovals.length === 0 ? (
-          <div className="px-5 py-8 text-center text-sm text-zinc-500">
-            Nothing waiting on you — great job! 🎉
+        {/* Inventory placeholder */}
+        <Panel id="inventory" title="Equipment Inventory" badge={`${equipmentCount} items`}>
+          <div className="px-4 py-8 text-center text-sm text-zinc-500">
+            {equipmentCount === 0
+              ? "No equipment registered yet."
+              : `${equipmentCount} item(s) registered.`}
+            <p className="mt-1 text-xs text-zinc-400">
+              Inventory management arrives in Phase 3.
+            </p>
           </div>
-        ) : (
-          <ul className="divide-y divide-zinc-100">
-            {myApprovals.map((r) => {
-              const meta = STATUS_META[r.status]!;
-              return (
-                <li key={r.id}>
-                  <Link
-                    href={`/dashboard/requests/${r.id}`}
-                    className="flex items-center justify-between px-5 py-3 transition-colors hover:bg-zinc-50"
-                  >
-                    <div>
-                      <p className="text-sm font-medium text-zinc-900">
-                        {r.reference} — {r.activity}
-                      </p>
-                      <p className="text-xs text-zinc-500">
-                        {r.submittedBy.name ?? r.submittedBy.email} ·{" "}
-                        {formatDate(r.createdAt)}
-                      </p>
-                    </div>
-                    <span
-                      className={`rounded-full px-2.5 py-1 text-xs font-medium ${meta.cls}`}
-                    >
-                      {meta.label} →
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        </Panel>
       </div>
 
-      {/* Users management */}
-      <div className="rounded-xl border border-zinc-200 bg-white">
-        <div className="border-b border-zinc-100 px-5 py-4">
-          <h2 className="text-sm font-semibold text-zinc-900">Users</h2>
-          <p className="mt-0.5 text-xs text-zinc-500">
-            Promote core leaders to Admin and give them their leader title.
-          </p>
-        </div>
+      {/* Users */}
+      <Panel id="users" title="Users and Roles" badge={`${users.length} users`}>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-zinc-100 text-left text-xs uppercase tracking-wide text-zinc-500">
-                <th className="px-5 py-3 font-medium">Name</th>
-                <th className="px-5 py-3 font-medium">Email</th>
-                <th className="px-5 py-3 font-medium">Role</th>
-                <th className="px-5 py-3 font-medium">Leader title</th>
-                <th className="px-5 py-3 font-medium text-right">Actions</th>
+              <tr className="border-b border-zinc-200 bg-zinc-50 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                <th className="px-4 py-2.5">Name</th>
+                <th className="px-4 py-2.5">Email</th>
+                <th className="px-4 py-2.5">Role</th>
+                <th className="px-4 py-2.5">Leader Title</th>
+                <th className="px-4 py-2.5 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100">
               {users.map((u) => (
-                <tr key={u.id}>
-                  <td className="px-5 py-3 font-medium text-zinc-900">
+                <tr key={u.id} className="hover:bg-zinc-50">
+                  <td className="px-4 py-2.5 font-medium text-zinc-900">
                     {u.name ?? "—"}
                   </td>
-                  <td className="px-5 py-3 text-zinc-600">{u.email}</td>
-                  <td className="px-5 py-3">
+                  <td className="px-4 py-2.5 text-zinc-600">{u.email}</td>
+                  <td className="px-4 py-2.5">
                     <span
-                      className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                      className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${
                         u.role === "ADMIN"
-                          ? "bg-indigo-100 text-indigo-700"
+                          ? "bg-brand text-white"
                           : "bg-zinc-100 text-zinc-600"
                       }`}
                     >
                       {u.role === "ADMIN" ? "Admin" : "User"}
                     </span>
                   </td>
-                  <td className="px-5 py-3 text-zinc-600">
+                  <td className="px-4 py-2.5 text-zinc-600">
                     {u.role === "ADMIN"
                       ? LEADER_TITLES.find((t) => t.value === u.leaderTitle)
                           ?.label ?? "—"
                       : "—"}
                   </td>
-                  <td className="px-5 py-3">
+                  <td className="px-4 py-2.5">
                     <form
                       action={updateUserRole}
                       className="flex items-center justify-end gap-2"
@@ -171,7 +200,7 @@ export default async function AdminPage() {
                       <select
                         name="role"
                         defaultValue={u.role}
-                        className="rounded-lg border border-zinc-300 px-2 py-1.5 text-xs"
+                        className="rounded border border-zinc-300 px-2 py-1.5 text-xs"
                       >
                         <option value="USER">User</option>
                         <option value="ADMIN">Admin</option>
@@ -179,7 +208,7 @@ export default async function AdminPage() {
                       <select
                         name="leaderTitle"
                         defaultValue={u.leaderTitle ?? ""}
-                        className="rounded-lg border border-zinc-300 px-2 py-1.5 text-xs"
+                        className="rounded border border-zinc-300 px-2 py-1.5 text-xs"
                       >
                         <option value="">No title</option>
                         {LEADER_TITLES.map((t) => (
@@ -190,7 +219,7 @@ export default async function AdminPage() {
                       </select>
                       <button
                         type="submit"
-                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-500"
+                        className="rounded bg-success px-3 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
                       >
                         Save
                       </button>
@@ -201,25 +230,15 @@ export default async function AdminPage() {
             </tbody>
           </table>
         </div>
-      </div>
+      </Panel>
 
-      {/* Coming soon sections */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {PLACEHOLDER_SECTIONS.map((s) => (
-          <div
-            key={s.title}
-            className="rounded-xl border border-dashed border-zinc-300 bg-white p-5"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-zinc-900">{s.title}</h3>
-              <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium uppercase text-zinc-500">
-                Soon
-              </span>
-            </div>
-            <p className="mt-2 text-xs leading-5 text-zinc-500">{s.desc}</p>
-          </div>
-        ))}
-      </div>
+      <p className="mt-6 text-center text-xs text-zinc-400">
+        Signed in as {admin.email}
+        {" · "}
+        <Link href="/dashboard" className="text-brand hover:underline">
+          Go to my dashboard
+        </Link>
+      </p>
     </div>
   );
 }
