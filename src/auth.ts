@@ -17,6 +17,9 @@ const providers = [];
 if (googleConfigured) {
   providers.push(
     Google({
+      // Auth.js would otherwise look for AUTH_GOOGLE_ID / AUTH_GOOGLE_SECRET
+      clientId: process.env.GOOGLE_CLIENT_ID,
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET,
       allowDangerousEmailAccountLinking: true,
     })
   );
