@@ -1,9 +1,13 @@
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
+import { io } from "next/cache";
 
 /** Current signed-in user from the database, or null. */
 export async function getCurrentUser() {
+  // Session lookup is per-request (and Auth.js uses crypto internally):
+  // keep it out of the prerendered shell under Cache Components.
+  await io();
   const session = await auth();
   if (!session?.user?.id) return null;
   return prisma.user.findUnique({ where: { id: session.user.id } });

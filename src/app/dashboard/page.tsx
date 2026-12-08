@@ -1,148 +1,211 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
-import { STATUS_META, isOverdue, formatDate } from "@/lib/status";
-import { PageTitle, Panel, StatCard, greeting } from "@/components/ui";
+import { isOverdue, formatDate } from "@/lib/status";
+import {
+  PageTitle,
+  Panel,
+  KpiCard,
+  StatusBadge,
+  EmptyState,
+  Alert,
+  btn,
+  greeting,
+  th,
+  td,
+} from "@/components/ui";
+import { PenIcon, TruckIcon, CheckIcon, InboxIcon, PlusIcon } from "@/components/icons";
+import { approvalsWaitingFor } from "@/components/AppShell";
 
 export const instant = false;
+
+const IN_PROGRESS = [
+  "PENDING_BORROWER_SIGNATURE",
+  "PENDING_MUSIC_APPROVAL",
+  "PENDING_DIRECTOR_APPROVAL",
+  "APPROVED",
+];
 
 export default async function DashboardPage() {
   const user = await requireUser();
 
-  const [myRequests, activeCount, pendingSig] = await Promise.all([
+  const [myRequests, toApprove] = await Promise.all([
     prisma.borrowRequest.findMany({
       where: { submittedById: user.id },
+      include: { equipmentItems: { select: { qty: true } } },
       orderBy: { createdAt: "desc" },
-      take: 20,
     }),
-    prisma.borrowRequest.count({
-      where: {
-        submittedById: user.id,
-        status: { notIn: ["RETURNED", "REJECTED", "CANCELLED", "DRAFT"] },
-      },
-    }),
-    prisma.borrowRequest.count({
-      where: { submittedById: user.id, status: "PENDING_BORROWER_SIGNATURE" },
-    }),
+    user.role === "ADMIN" ? approvalsWaitingFor(user) : Promise.resolve(0),
   ]);
 
-  const total = myRequests.length;
+  const toSign = myRequests.filter((r) => r.status === "PENDING_BORROWER_SIGNATURE");
+  const inProgress = myRequests.filter((r) => IN_PROGRESS.includes(r.status)).length;
+  const out = myRequests.filter((r) => r.status === "RELEASED");
+  const overdue = out.filter((r) => isOverdue(r));
+  const returned = myRequests.filter((r) => r.status === "RETURNED").length;
   const firstName = user.name?.split(" ")[0] ?? "there";
-
-  const cards = [
-    <StatCard
-      key="requests"
-      title="My Requests"
-      href="#my-requests"
-      cta="View list"
-      items={[
-        { text: `${activeCount} active borrow(s)` },
-        { text: `${total} total request(s)` },
-        { text: `${pendingSig} awaiting your signature`, warn: pendingSig > 0 },
-      ]}
-    />,
-    <StatCard
-      key="new"
-      title="New Request"
-      href="/dashboard/requests/new"
-      items={[
-        { text: "Create a borrowing agreement" },
-        { text: "Equipment list + e-signature" },
-        { text: "Approval chain tracked automatically" },
-      ]}
-    />,
-            ...(user.role === "ADMIN"
-      ? [
-          <StatCard
-            key="admin"
-            title="Administration"
-            href="/admin"
-            items={[
-              { text: "Approve pending requests" },
-              { text: "Manage users and roles" },
-              { text: "Custody log & inventory" },
-            ]}
-          />,
-        ]
-      : []),
-  ];
 
   return (
     <div>
-      <PageTitle title="Dashboard" subtitle={greeting(firstName)} />
+      <PageTitle
+        title="Dashboard"
+        subtitle={`${greeting(firstName)} — here's where your borrowing requests stand.`}
+        actions={
+          <Link href="/dashboard/requests/new" className={btn.success}>
+            <PlusIcon /> New Request
+          </Link>
+        }
+      />
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {cards}
+      {/* Things that need the user's attention */}
+      <div className="mb-6 space-y-3 empty:hidden">
+        {toSign.length > 0 && (
+          <Alert
+            tone="warn"
+            title={`${toSign.length} request(s) need your signature`}
+            action={
+              <Link href={`/dashboard/requests/${toSign[0].id}#sign`} className={btn.primary}>
+                Sign now
+              </Link>
+            }
+          >
+            Approvers can&apos;t review a request until you sign the agreement.
+          </Alert>
+        )}
+        {overdue.length > 0 && (
+          <Alert tone="danger" title={`${overdue.length} borrowed item set(s) are overdue`}>
+            Please return the equipment to the Worship Ministry custodian as soon as possible.
+          </Alert>
+        )}
+        {toApprove > 0 && (
+          <Alert
+            tone="info"
+            title={`${toApprove} request(s) are waiting for your approval`}
+            action={
+              <Link href="/admin#approvals" className={btn.primary}>
+                Review
+              </Link>
+            }
+          />
+        )}
       </div>
 
-      <Panel
-        id="my-requests"
-        title="My Requests"
-        badge={`${total} total`}
-      >
-        {total === 0 ? (
-          <div className="px-4 py-10 text-center text-sm text-zinc-500">
-            You have no borrowing requests yet.{" "}
-            <Link
-              href="/dashboard/requests/new"
-              className="font-semibold text-success hover:underline"
-            >
-              Create your first request →
-            </Link>
-          </div>
+      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <KpiCard
+          label="Needs my signature"
+          value={toSign.length}
+          icon={<PenIcon className="h-5 w-5" />}
+          tone={toSign.length ? "warn" : "neutral"}
+        />
+        <KpiCard
+          label="In progress"
+          value={inProgress}
+          hint="Signing & approvals"
+          icon={<InboxIcon className="h-5 w-5" />}
+        />
+        <KpiCard
+          label="Out with me"
+          value={out.length}
+          hint={overdue.length ? `${overdue.length} overdue` : "Not yet returned"}
+          icon={<TruckIcon className="h-5 w-5" />}
+          tone={overdue.length ? "danger" : "brand"}
+        />
+        <KpiCard
+          label="Completed"
+          value={returned}
+          hint="Returned"
+          icon={<CheckIcon className="h-5 w-5" />}
+          tone="success"
+        />
+      </div>
+
+      <Panel id="my-requests" title="My Requests" badge={myRequests.length}>
+        {myRequests.length === 0 ? (
+          <EmptyState
+            icon={<InboxIcon className="h-6 w-6" />}
+            title="No borrowing requests yet"
+            text="Fill in the digital agreement, sign it on screen, and track approvals here."
+            action={
+              <Link href="/dashboard/requests/new" className={btn.success}>
+                <PlusIcon /> Create your first request
+              </Link>
+            }
+          />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-zinc-200 bg-zinc-50 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                  <th className="px-4 py-2.5">Reference</th>
-                  <th className="px-4 py-2.5">Activity</th>
-                  <th className="px-4 py-2.5">Date</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100">
-                {myRequests.map((r) => {
-                  const meta = STATUS_META[r.status] ?? {
-                    label: r.status,
-                    cls: "bg-zinc-100 text-zinc-700",
-                  };
-                  return (
+          <>
+            {/* Desktop table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-sm">
+                <thead className="border-b border-zinc-200 bg-zinc-50">
+                  <tr>
+                    <th className={th}>Reference</th>
+                    <th className={th}>Activity</th>
+                    <th className={th}>Date of use</th>
+                    <th className={`${th} text-right`}>Items</th>
+                    <th className={th}>Status</th>
+                    <th className={th}>
+                      <span className="sr-only">Open</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {myRequests.map((r) => (
                     <tr key={r.id} className="hover:bg-zinc-50">
-                      <td className="px-4 py-2.5 font-medium text-zinc-900">
+                      <td className={`${td} whitespace-nowrap font-medium text-zinc-900`}>
                         {r.reference}
                       </td>
-                      <td className="px-4 py-2.5 text-zinc-700">{r.activity}</td>
-                      <td className="px-4 py-2.5 text-zinc-600">
+                      <td className={`${td} text-zinc-700`}>
+                        {r.activity}
+                        <p className="text-xs text-zinc-500">{r.venue}</p>
+                      </td>
+                      <td className={`${td} whitespace-nowrap text-zinc-600`}>
                         {formatDate(r.dateFrom)}
                       </td>
-                      <td className="px-4 py-2.5">
-                        <span
-                          className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${meta.cls}`}
-                        >
-                          {meta.label}
-                        </span>
-                        {isOverdue(r) && (
-                          <span className="ml-1.5 inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
-                            ⚠ Overdue
-                          </span>
-                        )}
+                      <td className={`${td} text-right tabular-nums text-zinc-600`}>
+                        {r.equipmentItems.reduce((n, i) => n + i.qty, 0)}
                       </td>
-                      <td className="px-4 py-2.5 text-right">
+                      <td className={td}>
+                        <StatusBadge status={r.status} overdue={isOverdue(r)} />
+                      </td>
+                      <td className={`${td} text-right`}>
                         <Link
                           href={`/dashboard/requests/${r.id}`}
-                          className="font-semibold text-brand hover:underline"
+                          className="whitespace-nowrap font-semibold text-brand hover:underline"
                         >
-                          View →
+                          {r.status === "PENDING_BORROWER_SIGNATURE" ? "Sign →" : "View →"}
                         </Link>
                       </td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile list */}
+            <ul className="divide-y divide-zinc-100 md:hidden">
+              {myRequests.map((r) => (
+                <li key={r.id}>
+                  <Link
+                    href={`/dashboard/requests/${r.id}`}
+                    className="block px-4 py-3 active:bg-zinc-50"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-medium text-zinc-900">{r.activity}</p>
+                      <span className="text-brand" aria-hidden>
+                        ›
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-500">
+                      {r.reference} · {formatDate(r.dateFrom)}
+                    </p>
+                    <div className="mt-1.5">
+                      <StatusBadge status={r.status} overdue={isOverdue(r)} />
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </Panel>
     </div>

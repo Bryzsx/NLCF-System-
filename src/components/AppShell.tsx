@@ -1,56 +1,53 @@
 import Image from "next/image";
 import { signOutAction } from "@/app/login/actions";
+import { prisma } from "@/lib/prisma";
+import { canApprove } from "@/lib/status";
 import NavLink from "./NavLink";
+import {
+  HomeIcon,
+  PlusIcon,
+  ShieldIcon,
+  UsersIcon,
+  BoxIcon,
+  HistoryIcon,
+  ChartIcon,
+  LogoutIcon,
+} from "./icons";
 
 type User = {
+  id: string;
   name: string | null;
   email: string | null;
   role: string;
   leaderTitle: string | null;
 };
 
-const LEADER_TITLES: Record<string, string> = {
+export const LEADER_TITLES: Record<string, string> = {
   MUSIC_LEADER: "Music Ministry Leader",
-  WORSHIP_DIRECTOR: "Worship Director",
+  WORSHIP_DIRECTOR: "Worship Ministry Director",
   MEDIA_LEADER: "Media Ministry Leader",
   TREASURER: "Treasurer",
 };
 
-const HomeIcon = (
-  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z" />
-  </svg>
-);
-
-const PlusIcon = (
-  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
-  </svg>
-);
-
-const ShieldIcon = (
-  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M12 3 5 6v5c0 4.5 3 8.5 7 10 4-1.5 7-5.5 7-10V6l-7-3z" />
-  </svg>
-);
-
-const UsersIcon = (
-  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM21 19v-1a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
-  </svg>
-);
-
-const BoxIcon = (
-  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M21 8 12 3 3 8v8l9 5 9-5V8zM3 8l9 5 9-5M12 13v8" />
-  </svg>
-);
+/** Number of requests waiting on this admin's approval signature. */
+export async function approvalsWaitingFor(user: User) {
+  const [music, director] = await Promise.all([
+    canApprove(user, "PENDING_MUSIC_APPROVAL"),
+    canApprove(user, "PENDING_DIRECTOR_APPROVAL"),
+  ]);
+  const statuses = [
+    ...(music ? ["PENDING_MUSIC_APPROVAL"] : []),
+    ...(director ? ["PENDING_DIRECTOR_APPROVAL"] : []),
+  ];
+  if (statuses.length === 0) return 0;
+  return prisma.borrowRequest.count({ where: { status: { in: statuses } } });
+}
 
 /**
- * App layout: blue top bar (logo + date), left sidebar nav, content, footer.
- * Reference: AdminLTE-style dashboard.
+ * App layout: blue top bar, left sidebar nav (horizontal on mobile),
+ * content area, footer. AdminLTE-style.
  */
-export default function AppShell({
+export default async function AppShell({
   user,
   children,
 }: {
@@ -58,37 +55,45 @@ export default function AppShell({
   children: React.ReactNode;
 }) {
   const isAdmin = user.role === "ADMIN";
-  const firstName = user.name?.split(" ")[0] ?? "Member";
-  const roleLabel = isAdmin
-    ? LEADER_TITLES[user.leaderTitle ?? ""] ?? "Admin"
-    : "Member";
+  const displayName = user.name ?? user.email ?? "Member";
+  const roleLabel = isAdmin ? LEADER_TITLES[user.leaderTitle ?? ""] ?? "Admin" : "Member";
+
+  const [toSign, toApprove] = await Promise.all([
+    prisma.borrowRequest.count({
+      where: { submittedById: user.id, status: "PENDING_BORROWER_SIGNATURE" },
+    }),
+    isAdmin ? approvalsWaitingFor(user) : Promise.resolve(0),
+  ]);
 
   const date = new Date().toLocaleDateString("en-US", {
     weekday: "short",
     year: "numeric",
     month: "short",
     day: "numeric",
+    timeZone: "Asia/Manila",
   });
 
   const mainNav = (
     <>
-      <NavLink href="/dashboard" label="Dashboard" icon={HomeIcon} />
-      <NavLink href="/dashboard/requests/new" label="New Request" icon={PlusIcon} />
+      <NavLink href="/dashboard" label="Dashboard" icon={<HomeIcon />} count={toSign} />
+      <NavLink href="/dashboard/requests/new" label="New Request" icon={<PlusIcon />} />
     </>
   );
 
   const adminNav = isAdmin && (
     <>
-      <NavLink href="/admin" label="Control Panel" icon={ShieldIcon} />
-      <NavLink href="/admin#users" label="Users and Roles" icon={UsersIcon} />
-      <NavLink href="/admin/inventory" label="Equipment Inventory" icon={BoxIcon} />
+      <NavLink href="/admin" label="Control Panel" icon={<ShieldIcon />} count={toApprove} />
+      <NavLink href="/admin/inventory" label="Equipment" icon={<BoxIcon />} />
+      <NavLink href="/admin/borrowers" label="Borrower History" icon={<HistoryIcon />} />
+      <NavLink href="/admin/reports" label="Reports" icon={<ChartIcon />} />
+      <NavLink href="/admin/users" label="Users & Roles" icon={<UsersIcon />} />
     </>
   );
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
       {/* ── Top bar ─────────────────────────────────────── */}
-      <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between bg-brand px-4 text-white shadow">
+      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between bg-brand px-4 text-white shadow print:hidden">
         <div className="flex items-center gap-3">
           <Image
             src="/nlcf-logo.jpg"
@@ -101,32 +106,44 @@ export default function AppShell({
             NLCF <span className="font-normal text-white/85">| Worship Ministry</span>
           </p>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3">
           <span className="hidden text-sm text-white/90 md:inline">{date}</span>
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20 text-sm font-bold">
-            {firstName.charAt(0).toUpperCase()}
+          <span
+            title={`${displayName} · ${roleLabel}`}
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20 text-sm font-bold"
+          >
+            {displayName.charAt(0).toUpperCase()}
           </span>
+          <form action={signOutAction} className="lg:hidden">
+            <button
+              type="submit"
+              aria-label="Sign out"
+              className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-white/15"
+            >
+              <LogoutIcon className="h-4.5 w-4.5" />
+            </button>
+          </form>
         </div>
       </header>
 
       <div className="flex flex-1">
         {/* ── Sidebar ───────────────────────────────────── */}
-        <aside className="hidden w-60 shrink-0 flex-col border-r border-zinc-200 bg-white lg:flex">
+        <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-60 shrink-0 flex-col border-r border-zinc-200 bg-white lg:flex print:hidden!">
           <div className="flex flex-col items-center border-b border-zinc-100 px-4 py-5">
             <Image
               src="/nlcf-logo.jpg"
-              alt="NLCF logo"
+              alt=""
               width={64}
               height={64}
               className="h-16 w-16 rounded-full object-cover"
             />
-            <p className="mt-2.5 text-sm font-semibold text-zinc-900">
-              {user.name ?? "Member"}
+            <p className="mt-2.5 max-w-full truncate text-sm font-semibold text-zinc-900">
+              {displayName}
             </p>
             <p className="text-xs text-zinc-500">{roleLabel}</p>
           </div>
 
-          <nav className="flex-1 space-y-0.5 px-3 py-3">
+          <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-3" aria-label="Main">
             <p className="px-3 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
               Main
             </p>
@@ -144,9 +161,9 @@ export default function AppShell({
           <form action={signOutAction} className="border-t border-zinc-100 p-3">
             <button
               type="submit"
-              className="w-full rounded px-3 py-2 text-left text-sm font-medium text-zinc-600 transition-colors hover:bg-red-50 hover:text-red-600"
+              className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm font-medium text-zinc-600 transition-colors hover:bg-red-50 hover:text-red-600"
             >
-              ⎋ Sign out
+              <LogoutIcon /> Sign out
             </button>
           </form>
         </aside>
@@ -154,14 +171,19 @@ export default function AppShell({
         {/* ── Content ───────────────────────────────────── */}
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Mobile nav */}
-          <nav className="flex gap-1 overflow-x-auto border-b border-zinc-200 bg-white px-2 py-1.5 lg:hidden">
+          <nav
+            aria-label="Main"
+            className="sticky top-14 z-20 flex gap-1 overflow-x-auto whitespace-nowrap border-b border-zinc-200 bg-white px-2 py-1.5 [scrollbar-width:none] lg:hidden print:hidden"
+          >
             {mainNav}
             {adminNav}
           </nav>
 
-          <main className="flex-1 px-4 py-6 sm:px-6">{children}</main>
+          <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 print:p-0">
+            {children}
+          </main>
 
-          <footer className="flex flex-wrap items-center justify-between gap-1 border-t border-zinc-200 bg-white px-6 py-3 text-xs text-zinc-500">
+          <footer className="flex flex-wrap items-center justify-between gap-1 border-t border-zinc-200 bg-white px-6 py-3 text-xs text-zinc-500 print:hidden">
             <span className="font-medium text-zinc-600">
               New Life in Christ Fellowship, Inc. · Worship Ministry
             </span>

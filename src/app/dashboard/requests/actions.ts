@@ -13,11 +13,25 @@ type EquipmentRow = {
   conditionRelease: string;
 };
 
+/** Next tracking no. for this year, e.g. NLCF-2026-0007 (gap-safe, resets yearly). */
 async function nextReference(): Promise<string> {
-  const year = new Date().getFullYear();
-  const count = await prisma.borrowRequest.count();
-  return `NLCF-${year}-${String(count + 1).padStart(4, "0")}`;
+  const prefix = `NLCF-${new Date().getFullYear()}-`;
+  const last = await prisma.borrowRequest.findFirst({
+    where: { reference: { startsWith: prefix } },
+    orderBy: { reference: "desc" },
+    select: { reference: true },
+  });
+  const n = last ? parseInt(last.reference.slice(prefix.length), 10) || 0 : 0;
+  return `${prefix}${String(n + 1).padStart(4, "0")}`;
 }
+
+/** Statuses a request can still be cancelled from (before equipment goes out). */
+const CANCELLABLE = [
+  "PENDING_BORROWER_SIGNATURE",
+  "PENDING_MUSIC_APPROVAL",
+  "PENDING_DIRECTOR_APPROVAL",
+  "APPROVED",
+];
 
 function parseEquipment(formData: FormData): EquipmentRow[] {
   const raw = formData.getAll("equipment").map(String);
@@ -51,6 +65,13 @@ export async function createRequest(formData: FormData) {
   if (!activity || !ministry || !dateFrom || !venue || equipment.length === 0) {
     redirect("/dashboard/requests/new?error=missing");
   }
+  if (dateTo && dateTo < dateFrom) {
+    redirect("/dashboard/requests/new?error=dates");
+  }
+
+  // Link lines to inventory records by name (case-insensitive) when they match
+  const inventory = await prisma.equipment.findMany({ select: { id: true, name: true } });
+  const byName = new Map(inventory.map((e) => [e.name.trim().toLowerCase(), e.id]));
 
   const reference = await nextReference();
 
@@ -71,6 +92,7 @@ export async function createRequest(formData: FormData) {
           category: e.category === "MUSICAL" ? "MUSICAL" : "TECHNICAL",
           qty: Math.max(1, parseInt(e.qty, 10) || 1),
           itemName: e.itemName.trim(),
+          equipmentId: byName.get(e.itemName.trim().toLowerCase()) ?? null,
           conditionRelease:
             e.conditionRelease === "Fair" || e.conditionRelease === "Poor"
               ? e.conditionRelease
@@ -194,13 +216,21 @@ export async function releaseEquipment(formData: FormData) {
 
   const request = await prisma.borrowRequest.findUnique({
     where: { id: requestId },
+    include: { equipmentItems: { select: { equipmentId: true } } },
   });
   if (!request) redirect("/admin");
   if (request.status !== "APPROVED") {
     redirect(`/dashboard/requests/${requestId}`);
   }
+  const linkedIds = request.equipmentItems
+    .map((i) => i.equipmentId)
+    .filter((id): id is string => !!id);
 
   await prisma.$transaction([
+    prisma.equipment.updateMany({
+      where: { id: { in: linkedIds } },
+      data: { status: "OUT" },
+    }),
     prisma.custodyLog.create({
       data: {
         requestId,
@@ -246,20 +276,36 @@ export async function returnEquipment(formData: FormData) {
   const returnStatus = RETURN_STATUSES.includes(status) ? status : "COMPLETE_GOOD";
 
   // Per-item condition upon return (selects named return-<itemId>)
-  const itemUpdates = request.equipmentItems.map((item) => {
+  const conditionOf = (item: (typeof request.equipmentItems)[number]) => {
     const value = String(formData.get(`return-${item.id}`) ?? "");
-    const condition =
-      value === "Fair" || value === "Poor" || value === "Damaged"
-        ? value
-        : item.conditionRelease;
-    return prisma.requestEquipment.update({
+    return ["Good", "Fair", "Poor", "Damaged"].includes(value) ? value : item.conditionRelease;
+  };
+
+  const itemUpdates = request.equipmentItems.map((item) =>
+    prisma.requestEquipment.update({
       where: { id: item.id },
-      data: { conditionReturn: condition },
+      data: { conditionReturn: conditionOf(item) },
+    })
+  );
+
+  // Back in the inventory: damaged/poor gear goes to maintenance
+  const inventoryUpdates = request.equipmentItems
+    .filter((item) => item.equipmentId)
+    .map((item) => {
+      const condition = conditionOf(item);
+      const needsRepair = condition === "Damaged" || condition === "Poor";
+      return prisma.equipment.update({
+        where: { id: item.equipmentId! },
+        data: {
+          status: needsRepair ? "MAINTENANCE" : "AVAILABLE",
+          condition: condition === "Damaged" ? "Poor" : condition,
+        },
+      });
     });
-  });
 
   await prisma.$transaction([
     ...itemUpdates,
+    ...inventoryUpdates,
     prisma.custodyLog.create({
       data: {
         requestId,
@@ -279,6 +325,27 @@ export async function returnEquipment(formData: FormData) {
   ]);
 
   revalidatePath(`/dashboard/requests/${requestId}`);
+  revalidatePath("/admin");
+  redirect(`/dashboard/requests/${requestId}`);
+}
+
+/** Borrower (or an admin) cancels a request before the equipment is released. */
+export async function cancelRequest(formData: FormData) {
+  const user = await requireUser();
+  const requestId = String(formData.get("requestId") ?? "");
+
+  const request = await prisma.borrowRequest.findUnique({ where: { id: requestId } });
+  if (!request) redirect("/dashboard");
+
+  const allowed = request.submittedById === user.id || user.role === "ADMIN";
+  if (allowed && CANCELLABLE.includes(request.status)) {
+    await prisma.borrowRequest.update({
+      where: { id: requestId },
+      data: { status: "CANCELLED" },
+    });
+  }
+
+  revalidatePath("/dashboard");
   revalidatePath("/admin");
   redirect(`/dashboard/requests/${requestId}`);
 }

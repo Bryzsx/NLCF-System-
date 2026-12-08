@@ -12,7 +12,9 @@ export function proxy(request: NextRequest) {
   const hasSession = SESSION_COOKIES.some((name) => request.cookies.has(name));
 
   const isProtected =
-    pathname.startsWith("/dashboard") || pathname.startsWith("/admin");
+    pathname.startsWith("/dashboard") ||
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/print");
 
   if (isProtected && !hasSession) {
     const url = new URL("/login", request.url);
@@ -33,5 +35,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/dashboard/:path*", "/admin/:path*", "/login"],
+  matcher: ["/", "/dashboard/:path*", "/admin/:path*", "/print/:path*", "/login"],
 };

@@ -2,8 +2,19 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
-import { signAsBorrower, approveRequest, rejectRequest, releaseEquipment, returnEquipment } from "../actions";
+import {
+  signAsBorrower,
+  approveRequest,
+  rejectRequest,
+  releaseEquipment,
+  returnEquipment,
+  cancelRequest,
+} from "../actions";
 import SignaturePad from "@/components/SignaturePad";
+import ConfirmButton from "@/components/ConfirmButton";
+import SubmitButton from "@/components/SubmitButton";
+import { PageTitle, Alert, StatusBadge, btn, inputCls, selectCls } from "@/components/ui";
+import { PrintIcon, CheckIcon } from "@/components/icons";
 import {
   STATUS_FLOW,
   STATUS_META,
@@ -15,10 +26,23 @@ import {
   RETURN_LABELS,
   formatDate,
   formatTime,
+  formatLogDate,
 } from "@/lib/status";
-import { AGREEMENT_INTRO, TERMS, ACKNOWLEDGMENT, APPROVAL_TEXT } from "@/lib/terms";
+import { AGREEMENT_INTRO, TERMS, ACKNOWLEDGMENT, APPROVAL_TEXT, reflow } from "@/lib/terms";
 
 export const instant = false;
+
+const CANCELLABLE = [
+  "PENDING_BORROWER_SIGNATURE",
+  "PENDING_MUSIC_APPROVAL",
+  "PENDING_DIRECTOR_APPROVAL",
+  "APPROVED",
+];
+
+/** Today's date in the Philippines as YYYY-MM-DD (for date inputs). */
+function todayPH() {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
+}
 
 export default async function RequestDetailPage({
   params,
@@ -48,107 +72,125 @@ export default async function RequestDetailPage({
 
   const meta = STATUS_META[request.status] ?? STATUS_META.DRAFT;
   const isBorrower = request.submittedById === user.id;
-  const currentStep = meta.step;
+  const isAdmin = user.role === "ADMIN";
   const pendingApproverRole = signerRoleFor(request.status);
   const mayApprove = await canApprove(user, request.status);
-  const isAdmin = user.role === "ADMIN";
   const overdue = isOverdue(request);
-  const borrowerSig = request.signatures.find((s) => s.signerRole === "BORROWER");
-  const musicSig = request.signatures.find((s) => s.signerRole === "MUSIC_LEADER");
-  const directorSig = request.signatures.find((s) => s.signerRole === "WORSHIP_DIRECTOR");
+  const sigFor = (role: string) => request.signatures.find((s) => s.signerRole === role);
+  const borrowerSig = sigFor("BORROWER");
+  const canCancel = (isBorrower || isAdmin) && CANCELLABLE.includes(request.status);
+
+  const mustSign = isBorrower && request.status === "PENDING_BORROWER_SIGNATURE";
+  const mustApprove = mayApprove && !!pendingApproverRole;
+  const mustRelease = isAdmin && request.status === "APPROVED";
+  const mustReturn = isAdmin && request.status === "RELEASED";
 
   const dateRange = request.dateTo
     ? `${formatDate(request.dateFrom)} – ${formatDate(request.dateTo)}`
     : formatDate(request.dateFrom);
-
-  const categories = ["MUSICAL", "TECHNICAL"] as const;
+  const itemCount = request.equipmentItems.reduce((n, i) => n + i.qty, 0);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      <div className="flex items-start justify-between">
-        <div>
-          <Link
-            href="/dashboard"
-            className="text-sm text-zinc-500 hover:text-zinc-700"
+    <div className="mx-auto max-w-4xl">
+      <PageTitle
+        back={{ href: isAdmin && !isBorrower ? "/admin" : "/dashboard", label: isAdmin && !isBorrower ? "Control Panel" : "Dashboard" }}
+        title={request.activity}
+        subtitle={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <span className="font-medium text-zinc-700">{request.reference}</span>
+            <span aria-hidden>·</span>
+            <span>
+              by {request.submittedBy.name ?? request.submittedBy.email} · {dateRange}
+            </span>
+            <StatusBadge status={request.status} overdue={overdue} />
+          </span>
+        }
+        actions={
+          <>
+            <Link href={`/print/requests/${request.id}`} className={btn.secondary}>
+              <PrintIcon /> Print / PDF
+            </Link>
+            {canCancel && (
+              <form action={cancelRequest}>
+                <input type="hidden" name="requestId" value={request.id} />
+                <ConfirmButton
+                  message="Cancel this borrowing request? This can't be undone."
+                  className={`${btn.secondary} text-red-600! hover:bg-red-50!`}
+                  pendingLabel="Cancelling…"
+                >
+                  Cancel request
+                </ConfirmButton>
+              </form>
+            )}
+          </>
+        }
+      />
+
+      {/* ── What happens next ─────────────────────────── */}
+      <div className="mb-6 space-y-3">
+        {error === "sign" && (
+          <Alert tone="danger" title="A drawn signature is required to continue." />
+        )}
+        {request.status === "REJECTED" && (
+          <Alert tone="danger" title="This request was rejected">
+            {request.rejectionReason}
+          </Alert>
+        )}
+        {request.status === "CANCELLED" && (
+          <Alert tone="info" title="This request was cancelled." />
+        )}
+        {overdue && (
+          <Alert tone="warn" title="Overdue">
+            The equipment was due back {formatDate(request.dateTo ?? request.dateFrom)} and
+            hasn&apos;t been checked in yet.
+          </Alert>
+        )}
+        {mustSign && (
+          <Alert
+            tone="warn"
+            title="Your signature is needed"
+            action={<a href="#sign" className={btn.primary}>Read &amp; sign ↓</a>}
           >
-            ← Back to dashboard
-          </Link>
-          <h1 className="mt-2 text-2xl font-semibold text-zinc-900">
-            {request.reference}
-          </h1>
-          <p className="text-sm text-zinc-600">{request.activity}</p>
-        </div>
-        <span
-          className={`rounded-full px-3 py-1.5 text-xs font-medium ${meta.cls}`}
-        >
-          {meta.label}
-        </span>
+            Review the terms below, then sign to send the request for approval.
+          </Alert>
+        )}
+        {mustApprove && (
+          <Alert
+            tone="warn"
+            title={`Waiting for your approval as ${SIGNER_LABELS[pendingApproverRole!]}`}
+            action={<a href="#approve" className={btn.primary}>Review &amp; sign ↓</a>}
+          />
+        )}
+        {mustRelease && (
+          <Alert
+            tone="success"
+            title="Approved — ready to release"
+            action={<a href="#custody" className={btn.success}>Log release ↓</a>}
+          >
+            Check the items with the borrower, then log the hand-over.
+          </Alert>
+        )}
+        {mustReturn && (
+          <Alert
+            tone="info"
+            title="Equipment is out"
+            action={<a href="#custody" className={btn.primary}>Check in ↓</a>}
+          >
+            When it comes back, record the condition of each item.
+          </Alert>
+        )}
+        {!isAdmin && request.status === "APPROVED" && (
+          <Alert tone="success" title="Approved!">
+            Coordinate with the Worship Ministry custodian to pick up the equipment.
+          </Alert>
+        )}
       </div>
 
-      {error === "sign" && (
-        <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
-          A drawn signature is required to continue.
-        </p>
-      )}
+      <Timeline status={request.status} />
 
-      {request.status === "REJECTED" && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          <span className="font-semibold">Rejected:</span>{" "}
-          {request.rejectionReason}
-        </div>
-      )}
-
-      {overdue && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
-          ⚠ Overdue — equipment was due back{" "}
-          {formatDate(request.dateTo ?? request.dateFrom)} and has not been
-          returned yet.
-        </div>
-      )}
-
-      {/* Progress timeline */}
-      <div className="rounded-xl border border-zinc-200 bg-white px-6 py-4">
-        <ol className="flex flex-wrap gap-x-6 gap-y-2">
-          {STATUS_FLOW.map((step, i) => {
-            const stepNo = i + 1;
-            const done = currentStep > stepNo || meta.done;
-            const active = currentStep === stepNo && !meta.failed;
-            return (
-              <li key={step.key} className="flex items-center gap-2 text-sm">
-                <span
-                  className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
-                    meta.failed
-                      ? "bg-zinc-100 text-zinc-400"
-                      : done
-                        ? "bg-emerald-500 text-white"
-                        : active
-                          ? "bg-indigo-600 text-white"
-                          : "bg-zinc-100 text-zinc-400"
-                  }`}
-                >
-                  {done ? "✓" : stepNo}
-                </span>
-                <span
-                  className={
-                    active
-                      ? "font-medium text-zinc-900"
-                      : done
-                        ? "text-zinc-600"
-                        : "text-zinc-400"
-                  }
-                >
-                  {step.label}
-                </span>
-              </li>
-            );
-          })}
-        </ol>
-      </div>
-
-      {/* ── The Agreement ─────────────────────────────────────── */}
-      <article className="rounded-xl border border-zinc-200 bg-white p-8 shadow-sm">
-        {/* Letterhead */}
-        <header className="border-b-2 border-zinc-900 pb-4 text-center">
+      {/* ── The Agreement ─────────────────────────────── */}
+      <article className="rounded-lg border border-zinc-200 bg-white p-5 shadow-sm sm:p-8">
+        <header className="border-b-2 border-navy-dark pb-4 text-center">
           <p className="text-sm font-semibold uppercase tracking-wide text-zinc-900">
             New Life in Christ Fellowship, Inc.
           </p>
@@ -156,152 +198,162 @@ export default async function RequestDetailPage({
           <p className="mt-1 text-xs font-semibold uppercase tracking-widest text-zinc-900">
             Worship Ministry
           </p>
-          <h2 className="mt-4 text-lg font-bold uppercase tracking-wide text-zinc-900">
+          <h2 className="mt-3 text-base font-bold uppercase tracking-wide text-navy-dark sm:text-lg">
             Equipment Borrowing and Accountability Agreement
           </h2>
         </header>
 
-        {/* Request details */}
-        <section className="mt-6">
-          <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
-            <Detail label="Activity" value={request.activity} />
-            <Detail label="Requesting Ministry / Group" value={request.ministry} />
-            <Detail label="Date of Use" value={dateRange} />
-            <Detail label="Venue" value={request.venue} />
-            <Detail label="Setup Time" value={formatTime(request.setupTime)} />
-            <Detail label="Service Time" value={formatTime(request.serviceTime)} />
-          </dl>
-        </section>
+        <dl className="mt-6 grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2">
+          <Detail label="Activity" value={request.activity} />
+          <Detail label="Requesting Ministry / Group" value={request.ministry} />
+          <Detail label="Date of Use" value={dateRange} />
+          <Detail label="Venue" value={request.venue} />
+          <Detail label="Setup Time" value={formatTime(request.setupTime)} />
+          <Detail label="Service Time" value={formatTime(request.serviceTime)} />
+        </dl>
 
-        <p className="mt-5 whitespace-pre-line rounded-lg bg-zinc-50 px-4 py-3 text-sm leading-6 text-zinc-700">
-          {AGREEMENT_INTRO}
+        <p className="mt-6 whitespace-pre-line rounded-md bg-zinc-50 px-4 py-3 text-sm leading-6 text-zinc-700">
+          {reflow(AGREEMENT_INTRO)}
         </p>
 
-        {/* Equipment tables */}
-        {categories.map((cat) => {
-          const items = request.equipmentItems.filter((e) => e.category === cat);
-          if (items.length === 0) return null;
-          return (
-            <section key={cat} className="mt-6">
-              <h3 className="text-sm font-bold text-zinc-900">
-                {CATEGORY_LABELS[cat]}
-              </h3>
-              <table className="mt-2 w-full border-collapse text-sm">
-                <thead>
-                  <tr className="border-b border-zinc-300 text-left text-xs uppercase tracking-wide text-zinc-500">
-                    <th className="py-2 pr-3 font-medium">Qty</th>
-                    <th className="py-2 pr-3 font-medium">Equipment</th>
-                    <th className="py-2 pr-3 font-medium">Condition Upon Release</th>
-                    <th className="py-2 font-medium">Condition Upon Return</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((item) => (
-                    <tr key={item.id} className="border-b border-zinc-100">
-                      <td className="py-2 pr-3">{item.qty}</td>
-                      <td className="py-2 pr-3 text-zinc-900">{item.itemName}</td>
-                      <td className="py-2 pr-3">{item.conditionRelease}</td>
-                      <td className="py-2 text-zinc-500">
-                        {item.conditionReturn ?? "—"}
-                      </td>
+        <section className="mt-6">
+          <h3 className="text-sm font-bold text-zinc-900">
+            Equipment <span className="font-normal text-zinc-500">({itemCount} item{itemCount === 1 ? "" : "s"})</span>
+          </h3>
+          {(["MUSICAL", "TECHNICAL"] as const).map((cat) => {
+            const items = request.equipmentItems.filter((e) => e.category === cat);
+            if (items.length === 0) return null;
+            return (
+              <div key={cat} className="mt-3 overflow-x-auto">
+                <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  {CATEGORY_LABELS[cat]}
+                </p>
+                <table className="mt-1 w-full border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-zinc-300 text-left text-xs text-zinc-500">
+                      <th className="w-12 py-2 pr-3 font-medium">Qty</th>
+                      <th className="py-2 pr-3 font-medium">Equipment</th>
+                      <th className="py-2 pr-3 font-medium">On release</th>
+                      <th className="py-2 font-medium">On return</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </section>
-          );
-        })}
+                  </thead>
+                  <tbody>
+                    {items.map((item) => (
+                      <tr key={item.id} className="border-b border-zinc-100">
+                        <td className="py-2 pr-3 tabular-nums">{item.qty}</td>
+                        <td className="py-2 pr-3 text-zinc-900">{item.itemName}</td>
+                        <td className="py-2 pr-3">{item.conditionRelease}</td>
+                        <td
+                          className={`py-2 ${
+                            item.conditionReturn && item.conditionReturn !== item.conditionRelease
+                              ? "font-semibold text-amber-700"
+                              : "text-zinc-600"
+                          }`}
+                        >
+                          {item.conditionReturn ?? "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })}
+        </section>
 
         {/* Terms */}
         <section className="mt-8">
-          <h3 className="text-sm font-bold text-zinc-900">
-            TERMS AND ACCOUNTABILITY
-          </h3>
+          <h3 className="text-sm font-bold text-zinc-900">Terms and Accountability</h3>
           <p className="mt-1 text-sm italic text-zinc-600">
             The borrower agrees to the following conditions:
           </p>
-          <ol className="mt-3 space-y-4">
+          <ol className="mt-3 grid gap-4 md:grid-cols-2">
             {TERMS.map((t) => (
-              <li key={t.title}>
+              <li key={t.title} className="rounded-md border border-zinc-100 p-3">
                 <p className="text-sm font-semibold text-zinc-900">{t.title}</p>
-                <p className="mt-1 whitespace-pre-line text-sm leading-6 text-zinc-700">
-                  {t.body}
-                </p>
+                <p className="mt-1 text-sm leading-6 text-zinc-700">{reflow(t.body)}</p>
               </li>
             ))}
           </ol>
         </section>
 
         {/* Acknowledgment + borrower signature */}
-        <section className="mt-8 border-t border-zinc-200 pt-6">
-          <h3 className="text-sm font-bold text-zinc-900">
-            ACKNOWLEDGMENT AND UNDERTAKING
-          </h3>
+        <section id="sign" className="mt-8 scroll-mt-28 border-t border-zinc-200 pt-6">
+          <h3 className="text-sm font-bold text-zinc-900">Acknowledgment and Undertaking</h3>
           <p className="mt-2 whitespace-pre-line text-sm leading-6 text-zinc-700">
-            {ACKNOWLEDGMENT}
+            {reflow(ACKNOWLEDGMENT)}
           </p>
 
-          <div className="mt-4 rounded-lg border border-zinc-200 p-4">
+          <div
+            className={`mt-4 rounded-lg border p-4 ${
+              mustSign ? "border-amber-300 bg-amber-50/40 ring-2 ring-amber-200" : "border-zinc-200"
+            }`}
+          >
             <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
-              Borrower / Requesting Party
+              {SIGNER_LABELS.BORROWER}
             </p>
             <p className="mt-2 text-sm text-zinc-900">
               <span className="text-zinc-500">Name:</span>{" "}
               {request.submittedBy.name ?? request.submittedBy.email}
+              <span className="mx-2 text-zinc-300">|</span>
+              <span className="text-zinc-500">Position / Role:</span> {request.ministry}
             </p>
-            <p className="text-sm text-zinc-900">
-              <span className="text-zinc-500">Position/Role:</span> {request.ministry}
-            </p>
-
             <div className="mt-3">
               {borrowerSig ? (
                 <SignatureShow sig={borrowerSig} />
-              ) : isBorrower && request.status === "PENDING_BORROWER_SIGNATURE" ? (
-                <div className="mt-2">
-                  <p className="mb-2 text-sm font-medium text-zinc-900">
-                    Sign here:
-                  </p>
-                  <SignaturePad action={signAsBorrower} submitLabel="Sign Agreement">
-                    <input type="hidden" name="requestId" value={request.id} />
-                  </SignaturePad>
-                </div>
+              ) : mustSign ? (
+                <SignaturePad action={signAsBorrower} submitLabel="I agree — Sign Agreement">
+                  <input type="hidden" name="requestId" value={request.id} />
+                </SignaturePad>
               ) : (
-                <p className="mt-2 text-sm italic text-zinc-500">
-                  Awaiting borrower signature…
-                </p>
+                <p className="text-sm italic text-zinc-500">Awaiting borrower signature…</p>
               )}
             </div>
           </div>
         </section>
 
         {/* Approvals */}
-        <section className="mt-6">
-          <h3 className="text-sm font-bold text-zinc-900">
-            APPROVED BY — WORSHIP MINISTRY
-          </h3>
-          <p className="mt-1 whitespace-pre-line text-sm leading-6 text-zinc-700">
-            {APPROVAL_TEXT}
-          </p>
+        <section id="approve" className="mt-8 scroll-mt-28">
+          <h3 className="text-sm font-bold text-zinc-900">Approved by — Worship Ministry</h3>
+          <p className="mt-1 text-sm leading-6 text-zinc-700">{reflow(APPROVAL_TEXT)}</p>
 
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <ApprovalBlock
-              role="MUSIC_LEADER"
-              sig={musicSig}
-              pending={request.status === "PENDING_MUSIC_APPROVAL"}
-              mayApprove={mayApprove && pendingApproverRole === "MUSIC_LEADER"}
-              requestId={request.id}
-            />
-            <ApprovalBlock
-              role="WORSHIP_DIRECTOR"
-              sig={directorSig}
-              pending={request.status === "PENDING_DIRECTOR_APPROVAL"}
-              mayApprove={mayApprove && pendingApproverRole === "WORSHIP_DIRECTOR"}
-              requestId={request.id}
-            />
+            {(["MUSIC_LEADER", "WORSHIP_DIRECTOR"] as const).map((role) => {
+              const sig = sigFor(role);
+              const mine = mustApprove && pendingApproverRole === role;
+              return (
+                <div
+                  key={role}
+                  className={`rounded-lg border p-4 ${
+                    mine ? "border-amber-300 bg-amber-50/40 ring-2 ring-amber-200 sm:col-span-2" : "border-zinc-200"
+                  }`}
+                >
+                  <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    {SIGNER_LABELS[role]}
+                  </p>
+                  <div className="mt-3">
+                    {sig ? (
+                      <SignatureShow sig={sig} />
+                    ) : mine ? (
+                      <SignaturePad action={approveRequest} submitLabel="Approve & Sign">
+                        <input type="hidden" name="requestId" value={request.id} />
+                      </SignaturePad>
+                    ) : (
+                      <p className="text-sm italic text-zinc-500">
+                        {request.status === `PENDING_${role === "MUSIC_LEADER" ? "MUSIC" : "DIRECTOR"}_APPROVAL`
+                          ? "Pending approval…"
+                          : meta.failed
+                            ? "—"
+                            : "Not yet approved"}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
-          {/* Reject option for the current approver */}
-          {mayApprove && pendingApproverRole && (
+          {mustApprove && (
             <details className="mt-4 rounded-lg border border-red-200 bg-red-50/50 p-4">
               <summary className="cursor-pointer text-sm font-medium text-red-700">
                 Reject this request instead
@@ -312,110 +364,68 @@ export default async function RequestDetailPage({
                   name="reason"
                   required
                   rows={2}
-                  placeholder="Reason for rejection…"
-                  className="w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-sm focus:border-red-400 focus:outline-none"
+                  placeholder="Reason for rejection (the borrower will see this)…"
+                  className={inputCls}
                 />
-                <button
-                  type="submit"
-                  className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-500"
-                >
+                <SubmitButton className={btn.danger} pendingLabel="Rejecting…">
                   Reject Request
-                </button>
+                </SubmitButton>
               </form>
             </details>
           )}
         </section>
 
         {/* Release & return custody */}
-        <section className="mt-8 border-t border-zinc-200 pt-6">
-          <h3 className="text-sm font-bold text-zinc-900">
-            EQUIPMENT RELEASE AND RETURN
-          </h3>
+        <section id="custody" className="mt-8 scroll-mt-28 border-t border-zinc-200 pt-6">
+          <h3 className="text-sm font-bold text-zinc-900">Equipment Release and Return</h3>
 
-          {/* Release form — custodian logs hand-out when APPROVED */}
-          {request.status === "APPROVED" && isAdmin && (
+          {mustRelease && (
             <form
               action={releaseEquipment}
               className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50/60 p-4"
             >
-              <p className="text-sm font-semibold text-emerald-800">
-                Log equipment release
-              </p>
-              <p className="mt-0.5 text-xs text-emerald-700">
-                Custodian: {user.name ?? user.email} — confirms the equipment
-                was handed to the borrower.
+              <p className="text-sm font-semibold text-emerald-900">Log equipment release</p>
+              <p className="mt-0.5 text-xs text-emerald-800">
+                Custodian: {user.name ?? user.email} — confirms the equipment above was checked
+                and handed to the borrower.
               </p>
               <div className="mt-3 flex flex-wrap items-end gap-3">
                 <input type="hidden" name="requestId" value={request.id} />
                 <label className="text-xs font-medium text-zinc-600">
                   Date
-                  <input
-                    type="date"
-                    name="date"
-                    required
-                    className="mt-1 block rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm"
-                  />
+                  <input type="date" name="date" required defaultValue={todayPH()} className={`${selectCls} mt-1 block py-1.5`} />
                 </label>
                 <label className="text-xs font-medium text-zinc-600">
                   Time
-                  <input
-                    type="time"
-                    name="time"
-                    className="mt-1 block rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm"
-                  />
+                  <input type="time" name="time" className={`${selectCls} mt-1 block py-1.5`} />
                 </label>
-                <button
-                  type="submit"
-                  className="rounded bg-success px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
-                >
-                  Confirm Release →
-                </button>
+                <SubmitButton className={btn.success} pendingLabel="Saving…">
+                  Confirm Release
+                </SubmitButton>
               </div>
             </form>
           )}
 
-          {request.status === "APPROVED" && !isAdmin && (
-            <p className="mt-3 text-sm italic text-zinc-500">
-              Approved — awaiting equipment release by the custodian.
-            </p>
-          )}
-
-          {/* Return form — custodian checks equipment back in when RELEASED */}
-          {request.status === "RELEASED" && isAdmin && (
+          {mustReturn && (
             <form
               action={returnEquipment}
-              className="mt-4 rounded-lg border border-amber-200 bg-amber-50/60 p-4"
+              className="mt-4 rounded-lg border border-blue-200 bg-blue-50/60 p-4"
             >
-              <p className="text-sm font-semibold text-amber-800">
-                Check equipment back in
-              </p>
+              <p className="text-sm font-semibold text-blue-900">Check equipment back in</p>
               <input type="hidden" name="requestId" value={request.id} />
 
               <div className="mt-3 flex flex-wrap items-end gap-3">
                 <label className="text-xs font-medium text-zinc-600">
                   Date
-                  <input
-                    type="date"
-                    name="date"
-                    required
-                    className="mt-1 block rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm"
-                  />
+                  <input type="date" name="date" required defaultValue={todayPH()} className={`${selectCls} mt-1 block py-1.5`} />
                 </label>
                 <label className="text-xs font-medium text-zinc-600">
                   Time
-                  <input
-                    type="time"
-                    name="time"
-                    className="mt-1 block rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm"
-                  />
+                  <input type="time" name="time" className={`${selectCls} mt-1 block py-1.5`} />
                 </label>
                 <label className="text-xs font-medium text-zinc-600">
                   Overall status
-                  <select
-                    name="returnStatus"
-                    defaultValue="COMPLETE_GOOD"
-                    className="mt-1 block rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm"
-                  >
+                  <select name="returnStatus" defaultValue="COMPLETE_GOOD" className={`${selectCls} mt-1 block py-1.5`}>
                     <option value="COMPLETE_GOOD">Complete — all good</option>
                     <option value="COMPLETE_ISSUES">Complete — with issues</option>
                     <option value="INCOMPLETE">Incomplete (missing items)</option>
@@ -424,37 +434,32 @@ export default async function RequestDetailPage({
                 </label>
               </div>
 
-              {/* Per-item condition upon return */}
-              <div className="mt-4">
-                <p className="text-xs font-semibold uppercase tracking-wide text-zinc-600">
-                  Condition upon return
-                </p>
-                <div className="mt-2 space-y-2">
-                  {request.equipmentItems.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between gap-3 rounded border border-zinc-200 bg-white px-3 py-2"
+              <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
+                Condition upon return
+              </p>
+              <div className="mt-2 space-y-2">
+                {request.equipmentItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-200 bg-white px-3 py-2"
+                  >
+                    <span className="text-sm text-zinc-700">
+                      <span className="font-medium">{item.qty}×</span> {item.itemName}{" "}
+                      <span className="text-xs text-zinc-400">(released: {item.conditionRelease})</span>
+                    </span>
+                    <select
+                      name={`return-${item.id}`}
+                      defaultValue={item.conditionRelease}
+                      aria-label={`Return condition of ${item.itemName}`}
+                      className={`${selectCls} px-2 py-1 text-xs`}
                     >
-                      <span className="text-sm text-zinc-700">
-                        <span className="font-medium">{item.qty}×</span>{" "}
-                        {item.itemName}{" "}
-                        <span className="text-xs text-zinc-400">
-                          (released: {item.conditionRelease})
-                        </span>
-                      </span>
-                      <select
-                        name={`return-${item.id}`}
-                        defaultValue={item.conditionRelease}
-                        className="rounded border border-zinc-300 px-2 py-1 text-xs"
-                      >
-                        <option>Good</option>
-                        <option>Fair</option>
-                        <option>Poor</option>
-                        <option>Damaged</option>
-                      </select>
-                    </div>
-                  ))}
-                </div>
+                      <option>Good</option>
+                      <option>Fair</option>
+                      <option>Poor</option>
+                      <option>Damaged</option>
+                    </select>
+                  </div>
+                ))}
               </div>
 
               <label className="mt-3 block text-xs font-medium text-zinc-600">
@@ -463,30 +468,26 @@ export default async function RequestDetailPage({
                   name="remarks"
                   rows={2}
                   placeholder="Missing accessories, damage notes, cleaning needed…"
-                  className="mt-1 block w-full rounded border border-zinc-300 bg-white px-3 py-2 text-sm"
+                  className={`${inputCls} mt-1`}
                 />
               </label>
 
-              <button
-                type="submit"
-                className="mt-3 rounded bg-success px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
-              >
-                Confirm Return ✓
-              </button>
+              <SubmitButton className={`${btn.primary} mt-3`} pendingLabel="Saving…">
+                Confirm Return
+              </SubmitButton>
             </form>
           )}
 
           {request.status === "RELEASED" && !isAdmin && (
             <p className="mt-3 text-sm italic text-zinc-500">
-              Equipment is out — awaiting return check-in by the custodian.
+              Equipment is out — return it to the custodian after the activity.
             </p>
           )}
 
-          {/* Custody log history */}
-          {request.custodyLogs.length > 0 && (
-            <div className="mt-4 space-y-2">
+          {request.custodyLogs.length > 0 ? (
+            <ol className="mt-4 space-y-2">
               {request.custodyLogs.map((log) => (
-                <div
+                <li
                   key={log.id}
                   className={`rounded-lg border px-4 py-3 text-sm ${
                     log.type === "RELEASE"
@@ -495,32 +496,31 @@ export default async function RequestDetailPage({
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="font-semibold text-zinc-900">
-                      {log.type === "RELEASE"
-                        ? "✓ Equipment released"
-                        : "✓ Equipment returned"}
+                    <p className="flex items-center gap-1.5 font-semibold text-zinc-900">
+                      <CheckIcon className="h-4 w-4 text-emerald-600" />
+                      {log.type === "RELEASE" ? "Equipment released" : "Equipment returned"}
                       {log.status && (
-                        <span className="ml-2 font-normal text-zinc-600">
-                          ({RETURN_LABELS[log.status] ?? log.status})
+                        <span className="font-normal text-zinc-600">
+                          · {RETURN_LABELS[log.status] ?? log.status}
                         </span>
                       )}
                     </p>
                     <p className="text-xs text-zinc-500">
-                      {log.date}
+                      {formatLogDate(log.date)}
                       {log.time ? ` · ${formatTime(log.time)}` : ""}
                     </p>
                   </div>
-                  <p className="mt-1 text-xs text-zinc-500">
-                    Logged by {log.actorName}
-                  </p>
-                  {log.remarks && (
-                    <p className="mt-1 text-sm text-zinc-700">
-                      Remarks: {log.remarks}
-                    </p>
-                  )}
-                </div>
+                  <p className="mt-1 text-xs text-zinc-500">Logged by {log.actorName}</p>
+                  {log.remarks && <p className="mt-1 text-sm text-zinc-700">Remarks: {log.remarks}</p>}
+                </li>
               ))}
-            </div>
+            </ol>
+          ) : (
+            !mustRelease && (
+              <p className="mt-3 text-sm italic text-zinc-500">
+                {meta.failed ? "No equipment was released." : "Not released yet."}
+              </p>
+            )
           )}
         </section>
 
@@ -532,10 +532,53 @@ export default async function RequestDetailPage({
   );
 }
 
+/** Progress stepper: Borrower signs → Music Leader → Director → Release → Return. */
+function Timeline({ status }: { status: string }) {
+  const meta = STATUS_META[status] ?? STATUS_META.DRAFT;
+  const current = status === "RELEASED" ? 5 : meta.step;
+  return (
+    <ol className="mb-6 grid grid-cols-5 gap-1 rounded-lg border border-zinc-200 bg-white px-3 py-4 shadow-sm sm:px-6">
+      {STATUS_FLOW.map((step, i) => {
+        const n = i + 1;
+        const done = !meta.failed && (meta.done || current > n);
+        const active = !meta.failed && !meta.done && current === n;
+        return (
+          <li key={step.key} className="relative flex flex-col items-center text-center">
+            {i > 0 && (
+              <span
+                aria-hidden
+                className={`absolute right-1/2 top-3.5 h-0.5 w-full ${done || active ? "bg-success" : "bg-zinc-200"}`}
+              />
+            )}
+            <span
+              className={`relative z-10 flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
+                done
+                  ? "bg-success text-white"
+                  : active
+                    ? "bg-brand text-white ring-4 ring-brand/20"
+                    : "bg-zinc-100 text-zinc-400"
+              }`}
+            >
+              {done ? <CheckIcon className="h-4 w-4" /> : n}
+            </span>
+            <span
+              className={`mt-1.5 text-[11px] leading-tight sm:text-xs ${
+                active ? "font-semibold text-zinc-900" : done ? "text-zinc-600" : "text-zinc-400"
+              }`}
+            >
+              {step.label}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 function Detail({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex gap-2">
-      <dt className="shrink-0 text-zinc-500">{label}:</dt>
+    <div>
+      <dt className="text-xs text-zinc-500">{label}</dt>
       <dd className="font-medium text-zinc-900">{value}</dd>
     </div>
   );
@@ -552,49 +595,11 @@ function SignatureShow({
       <img
         src={sig.image}
         alt={`Signature of ${sig.user.name ?? "signer"}`}
-        className="h-16 rounded border border-zinc-200 bg-white px-2"
+        className="h-16 max-w-[60%] rounded border border-zinc-200 bg-white px-2"
       />
       <div className="text-sm">
         <p className="font-medium text-zinc-900">{sig.user.name ?? "—"}</p>
-        <p className="text-xs text-zinc-500">{formatDate(sig.signedAt)}</p>
-      </div>
-    </div>
-  );
-}
-
-function ApprovalBlock({
-  role,
-  sig,
-  pending,
-  mayApprove,
-  requestId,
-}: {
-  role: string;
-  sig: { image: string; signedAt: Date; user: { name: string | null } } | undefined;
-  pending: boolean;
-  mayApprove: boolean;
-  requestId: string;
-}) {
-  return (
-    <div className="rounded-lg border border-zinc-200 p-4">
-      <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
-        {SIGNER_LABELS[role]}
-      </p>
-      <div className="mt-3">
-        {sig ? (
-          <SignatureShow sig={sig} />
-        ) : mayApprove ? (
-          <div>
-            <p className="mb-2 text-sm font-medium text-zinc-900">Approve & sign:</p>
-            <SignaturePad action={approveRequest} submitLabel="Approve & Sign">
-              <input type="hidden" name="requestId" value={requestId} />
-            </SignaturePad>
-          </div>
-        ) : (
-          <p className="text-sm italic text-zinc-500">
-            {pending ? "Pending approval…" : "Not yet approved"}
-          </p>
-        )}
+        <p className="text-xs text-zinc-500">Signed {formatDate(sig.signedAt)}</p>
       </div>
     </div>
   );

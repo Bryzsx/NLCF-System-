@@ -59,7 +59,7 @@ async function drawSignature(page) {
     await page.fill('input[name="ministry"]', "Multimedia Ministry - Test");
     await page.fill('input[name="dateFrom"]', "2026-10-24");
     await page.fill('input[name="venue"]', "San Vicente Old Barangay Hall");
-    await page.click('button:has-text("+ Technical")');
+    await page.click('button:has-text("+ Add item")');
     await page.fill('input[placeholder*="Instrument Cable"]', "HDMI Cable (test)");
     log("form filled");
 
@@ -106,13 +106,15 @@ async function drawSignature(page) {
     // ── 9. Admin panel ─────────────────────────────────────
     await page.goto(`${BASE}/admin`);
     await page.waitForSelector('h1:has-text("Control Panel")');
-    await page.waitForSelector('text=Nothing is waiting for approval');
-    await page.waitForSelector('text=Test E2E Church Anniversary', {
+    await page.waitForSelector('text=All caught up');
+    await page.waitForSelector('#approvals:has-text("Test E2E Church Anniversary")', {
       state: "detached",
     });
     log("admin: approvals queue empty after full approval");
+    await page.waitForSelector('#release:has-text("Test E2E Church Anniversary")');
+    log("admin: approved request listed under Ready to release");
 
-    const stats = await page.locator("text=Borrowing requests").count();
+    const stats = await page.locator("text=Waiting for me").count();
     log("admin stats visible", stats > 0);
 
     // ── 10. Custodian releases equipment ────────────────────
@@ -126,9 +128,8 @@ async function drawSignature(page) {
 
     // Admin "Out on Loan" panel sees it
     await page.goto(`${BASE}/admin`);
-    await page.waitForSelector('h2:has-text("Out on Loan")');
-    const outBadge = await page.locator("text=1 out").count();
-    log("admin Out on Loan panel shows 1", outBadge > 0);
+    await page.waitForSelector('#on-loan:has-text("Test E2E Church Anniversary")');
+    log("admin Out on loan panel lists the request");
 
     // ── 11. Custodian checks equipment back in ──────────────
     await page.goto(detailUrl);
@@ -159,12 +160,57 @@ async function drawSignature(page) {
     await page.waitForSelector('h1:has-text("Equipment Inventory")');
     await page.fill('input[name="name"]', "Shure SM58 Microphone");
     await page.selectOption('select[name="category"]', "MUSICAL");
-    await page.click('button:has-text("+ Add Item")');
+    await page.click('button:has-text("+ Add item")');
     await page.waitForSelector("text=Shure SM58 Microphone");
     log("inventory: item added");
     await page.click('button:has-text("Save")');
     await page.waitForTimeout(500);
     log("inventory: edit save works");
+
+    // ── 12b. Phase 4: print / PDF, borrower history, reports ─
+    await page.goto(detailUrl);
+    await page.click('a:has-text("Print / PDF")');
+    await page.waitForURL("**/print/requests/**");
+    await page.waitForSelector('h1:has-text("Equipment Borrowing and Accountability Agreement")');
+    // :visible — Next keeps the previous route mounted (hidden) for instant back-nav
+    const printSigs = await page.locator('img[alt^="Signature of"]:visible').count();
+    log("print page shows 3 signatures", printSigs === 3, `found ${printSigs}`);
+    const printShell = await page.locator("aside:visible").count();
+    log("print page has no app sidebar", printShell === 0);
+    log(
+      "print page shows return remarks",
+      (await page.locator("text=stand missing one screw").count()) > 0
+    );
+    const pdf = await page.pdf({ format: "A4" });
+    log("agreement renders to PDF", pdf.length > 10000, `${pdf.length} bytes`);
+
+    await page.goto(`${BASE}/admin/borrowers`);
+    await page.waitForSelector('h1:has-text("Borrower History")');
+    await page.waitForSelector("text=Bryce Corvera");
+    log("borrower list shows borrower");
+    await page.locator('a:has-text("History →")').first().click();
+    await page.waitForURL(/\/admin\/borrowers\/[a-z0-9]+/);
+    await page.waitForSelector("text=Test E2E Church Anniversary");
+    log(
+      "borrower history shows return outcome",
+      (await page.locator("text=Complete — with issues").count()) > 0
+    );
+
+    await page.goto(`${BASE}/admin/reports?from=2026-10-01&to=2026-10-31`);
+    await page.waitForSelector('h1:has-text("Reports")');
+    log(
+      "reports list return problems",
+      (await page.locator("text=stand missing one screw").count()) > 0
+    );
+    const csvRes = await page.request.get(
+      `${BASE}/admin/reports/export?from=2026-10-01&to=2026-10-31`
+    );
+    const csv = await csvRes.text();
+    log(
+      "CSV export contains request",
+      csvRes.ok() && csv.includes("Test E2E Church Anniversary") && csv.startsWith("﻿Reference"),
+      `HTTP ${csvRes.status()}`
+    );
 
     // ── 13. Reject flow ────────────────────────────────────
     await page.goto(`${BASE}/dashboard/requests/new`);
@@ -172,7 +218,7 @@ async function drawSignature(page) {
     await page.fill('input[name="ministry"]', "Worship Team - Test");
     await page.fill('input[name="dateFrom"]', "2026-11-01");
     await page.fill('input[name="venue"]', "Main Sanctuary");
-    await page.click('button:has-text("+ Musical")');
+    await page.click('button:has-text("+ Add instrument")');
     await page.fill('input[placeholder*="Instrument Cable"]', "Keyboard (test)");
     await page.click('button:has-text("Create Request")');
     await page.waitForURL(/\/dashboard\/requests\/(?!new)[a-z0-9]+/);
@@ -184,7 +230,7 @@ async function drawSignature(page) {
     await page.click('summary:has-text("Reject this request instead")');
     await page.fill('textarea[name="reason"]', "Equipment unavailable on that date");
     await page.click('button:has-text("Reject Request")');
-    await page.waitForSelector('text=Rejected:', { timeout: 20000 });
+    await page.waitForSelector('text=This request was rejected', { timeout: 20000 });
     const reasonShown = await page.locator(
       'text=Equipment unavailable on that date'
     ).count();
@@ -193,6 +239,68 @@ async function drawSignature(page) {
       state: "detached",
     });
     log("rejected status applied");
+
+    // ── 14. Inventory linking: release marks item Out, damaged return → Maintenance
+    const tag = Date.now().toString(36);
+    const linkedName = `E2E Linked Mic ${tag}`;
+    await page.goto(`${BASE}/admin/inventory`);
+    await page.fill('input[name="name"]', linkedName);
+    await page.click('button:has-text("+ Add item")');
+    await page.waitForSelector(`text=${linkedName}`);
+    await page.goto(`${BASE}/dashboard/requests/new`);
+    await page.fill('input[name="activity"]', "Test Inventory Link");
+    await page.fill('input[name="ministry"]', "Worship Team - Test");
+    await page.fill('input[name="dateFrom"]', "2026-11-08");
+    await page.fill('input[name="venue"]', "Main Sanctuary");
+    await page.fill('input[placeholder*="Instrument Cable"]', linkedName);
+    await page.click('button:has-text("Create Request")');
+    await page.waitForURL(/\/dashboard\/requests\/(?!new)[a-z0-9]+/);
+    const linkUrl = page.url();
+    const stages = [
+      ["Sign Agreement", "Music Leader review"],
+      ["Approve & Sign", "Director review"],
+      ["Approve & Sign", "Approved — awaiting release"],
+    ];
+    for (const [btn, next] of stages) {
+      await page.waitForSelector(`button:has-text("${btn}")`);
+      await drawSignature(page);
+      await page.click(`button:has-text("${btn}")`);
+      await page.waitForSelector(`text=${next}`, { timeout: 20000 });
+    }
+    await page.click('button:has-text("Confirm Release")');
+    await page.waitForSelector("text=Equipment released", { timeout: 20000 });
+    await page.goto(`${BASE}/admin/inventory?status=OUT`);
+    log("released item shows Out in inventory", (await page.locator(`text=${linkedName}`).count()) > 0);
+    await page.goto(linkUrl);
+    await page.waitForSelector('button:has-text("Confirm Return")');
+    await page.selectOption('select[aria-label^="Return condition"]', "Damaged");
+    await page.click('button:has-text("Confirm Return")');
+    await page.waitForSelector("text=Equipment returned", { timeout: 20000 });
+    await page.goto(`${BASE}/admin/inventory?status=MAINTENANCE`);
+    log("damaged return sends item to Maintenance", (await page.locator(`text=${linkedName}`).count()) > 0);
+
+    // ── 15. Borrower cancels a request ─────────────────────
+    await page.goto(`${BASE}/dashboard/requests/new`);
+    await page.fill('input[name="activity"]', "Test Cancel Flow");
+    await page.fill('input[name="ministry"]', "Worship Team - Test");
+    await page.fill('input[name="dateFrom"]', "2026-11-15");
+    await page.fill('input[name="venue"]', "Main Sanctuary");
+    await page.fill('input[placeholder*="Instrument Cable"]', "Extension Cord (test)");
+    await page.click('button:has-text("Create Request")');
+    await page.waitForURL(/\/dashboard\/requests\/(?!new)[a-z0-9]+/);
+    page.once("dialog", (d) => d.accept());
+    await page.click('button:has-text("Cancel request")');
+    await page.waitForSelector("text=This request was cancelled", { timeout: 20000 });
+    log("borrower can cancel a request");
+
+    // ── 16. Users & Roles page ─────────────────────────────
+    await page.goto(`${BASE}/admin/users`);
+    await page.waitForSelector('h1:has-text("Users & Roles")');
+    log("users page loads", (await page.locator("text=bryce@gmail.com").count()) > 0);
+
+    // ── 17. 404 page ───────────────────────────────────────
+    await page.goto(`${BASE}/dashboard/requests/does-not-exist`);
+    log("missing request shows 404 page", (await page.locator("text=Page not found").count()) > 0);
 
     console.log(process.exitCode ? "\nSOME TESTS FAILED" : "\nALL TESTS PASSED");
   } catch (err) {

@@ -11,6 +11,7 @@
   --color-navy: #34495e;
   --color-navy-dark: #2c3e50;
   --color-success: #28a745;
+  --color-success-dark: #218838;
 }
 
 @theme inline {
@@ -20,8 +21,24 @@
   --font-mono: var(--font-geist-mono);
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  body {
+    background: white;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }

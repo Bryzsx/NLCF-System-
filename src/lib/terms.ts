@@ -76,3 +76,11 @@ approval of the Worship Ministry.`;
 export const APPROVAL_TEXT = `By signing below, the Worship Ministry representatives confirm their approval of the
 borrowing request, subject to the terms and conditions stated in this Agreement and the
 availability and condition of the requested equipment.`;
+
+/** Join the transcription's hard line breaks; keep blank-line paragraph breaks. */
+export function reflow(text: string) {
+  return text
+    .split(/\n\s*\n/)
+    .map((para) => para.replace(/\s*\n\s*/g, " "))
+    .join("\n\n");
+}

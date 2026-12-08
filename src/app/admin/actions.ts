@@ -3,32 +3,43 @@
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/session";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 
 const VALID_ROLES = ["USER", "ADMIN"];
 const VALID_TITLES = ["MUSIC_LEADER", "WORSHIP_DIRECTOR", "MEDIA_LEADER", "TREASURER"];
 
 /** Promote / demote a user and optionally assign their leader title. */
 export async function updateUserRole(formData: FormData) {
-  await requireAdmin();
+  const admin = await requireAdmin();
 
   const userId = String(formData.get("userId") ?? "");
   const role = String(formData.get("role") ?? "USER");
   const leaderTitle = String(formData.get("leaderTitle") ?? "");
 
-  if (!userId) return;
-  if (!VALID_ROLES.includes(role)) return;
+  if (!userId || !VALID_ROLES.includes(role)) redirect("/admin/users");
+  // Never lock yourself out of the admin panel
+  if (userId === admin.id && role !== "ADMIN") redirect("/admin/users?error=self");
 
-  const title =
-    role === "ADMIN" && VALID_TITLES.includes(leaderTitle)
-      ? leaderTitle
-      : null;
+  const title = role === "ADMIN" && VALID_TITLES.includes(leaderTitle) ? leaderTitle : null;
 
-  await prisma.user.update({
-    where: { id: userId },
-    data: { role, leaderTitle: title },
-  });
+  await prisma.$transaction([
+    // Each title has one holder — take it from whoever had it before
+    ...(title
+      ? [
+          prisma.user.updateMany({
+            where: { leaderTitle: title, id: { not: userId } },
+            data: { leaderTitle: null },
+          }),
+        ]
+      : []),
+    prisma.user.update({
+      where: { id: userId },
+      data: { role, leaderTitle: title },
+    }),
+  ]);
 
-  revalidatePath("/admin");
+  revalidatePath("/admin", "layout");
+  redirect("/admin/users?saved=1");
 }
 
 // ─── Phase 3: equipment inventory ────────────────────────────────
@@ -99,7 +110,7 @@ export async function deleteEquipment(formData: FormData) {
     // Keep history intact — just mark it out of service instead
     await prisma.equipment.update({
       where: { id },
-      data: { status: "MAINTENANCE", notes: "In use by a borrow request — cannot delete" },
+      data: { status: "MAINTENANCE" },
     });
   } else {
     await prisma.equipment.delete({ where: { id } });

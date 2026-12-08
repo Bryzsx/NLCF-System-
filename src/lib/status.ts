@@ -64,7 +64,14 @@ export function formatDate(d: Date | string) {
     month: "long",
     day: "numeric",
     year: "numeric",
+    timeZone: "Asia/Manila",
   });
+}
+
+/** Custody log dates are stored as typed ("2026-10-24" from a date input, or legacy text). */
+export function formatLogDate(d: string | null | undefined) {
+  if (!d) return "";
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? formatDate(`${d}T12:00:00+08:00`) : d;
 }
 
 export function formatTime(t: string | null | undefined) {

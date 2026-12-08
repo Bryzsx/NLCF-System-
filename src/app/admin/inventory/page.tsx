@@ -1,15 +1,24 @@
 import { requireAdmin } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
-import { PageTitle, Panel, StatCard, greeting } from "@/components/ui";
 import {
-  addEquipment,
-  updateEquipment,
-  deleteEquipment,
-} from "../actions";
+  PageTitle,
+  Panel,
+  KpiCard,
+  EmptyState,
+  btn,
+  inputCls,
+  selectCls,
+  th,
+  td,
+} from "@/components/ui";
+import { BoxIcon, CheckIcon, TruckIcon, AlertIcon } from "@/components/icons";
+import ConfirmButton from "@/components/ConfirmButton";
+import SubmitButton from "@/components/SubmitButton";
+import { addEquipment, updateEquipment, deleteEquipment } from "../actions";
 
 const CATEGORY_LABELS: Record<string, string> = {
   MUSICAL: "Musical",
-  TECHNICAL: "Technical",
+  TECHNICAL: "Technical / Media",
 };
 
 const STATUS_META: Record<string, { label: string; cls: string }> = {
@@ -22,85 +31,79 @@ const CONDITIONS = ["Good", "Fair", "Poor"];
 
 export const instant = false;
 
-export default async function InventoryPage() {
-  const admin = await requireAdmin();
+export default async function InventoryPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ status?: string; category?: string }>;
+}) {
+  await requireAdmin();
+  const { status = "", category = "" } = await searchParams;
 
-  const items = await prisma.equipment.findMany({
+  const all = await prisma.equipment.findMany({
     orderBy: [{ category: "asc" }, { name: "asc" }],
+    include: { _count: { select: { requestItems: true } } },
   });
+  const items = all.filter(
+    (i) => (!status || i.status === status) && (!category || i.category === category)
+  );
 
-  const available = items.filter((i) => i.status === "AVAILABLE").length;
-  const out = items.filter((i) => i.status === "OUT").length;
-  const maintenance = items.filter((i) => i.status === "MAINTENANCE").length;
+  const count = (s: string) => all.filter((i) => i.status === s).length;
+  const filterHref = (s: string) => (s ? `/admin/inventory?status=${s}#inventory` : "/admin/inventory#inventory");
 
   return (
     <div>
       <PageTitle
         title="Equipment Inventory"
-        subtitle={greeting(admin.name?.split(" ")[0] ?? "Admin")}
+        subtitle="Gear the Worship Ministry lends out. Items typed on a request with the same name are linked automatically, so their status updates on release and return."
       />
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-3">
-        <StatCard
-          title="Available"
-          href="#inventory"
-          cta="View items"
-          items={[
-            { text: `${available} item(s) ready to borrow` },
-            { text: `${out} item(s) out on loan`, warn: out > 0 },
-          ]}
+      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <KpiCard label="Registered" value={all.length} href={filterHref("")} icon={<BoxIcon className="h-5 w-5" />} />
+        <KpiCard
+          label="Available"
+          value={count("AVAILABLE")}
+          href={filterHref("AVAILABLE")}
+          icon={<CheckIcon className="h-5 w-5" />}
+          tone="success"
         />
-        <StatCard
-          title="Maintenance"
-          href="#inventory"
-          cta="View items"
-          items={[
-            { text: `${maintenance} item(s) under maintenance`, warn: maintenance > 0 },
-            { text: `${items.length} total registered` },
-          ]}
+        <KpiCard
+          label="Out on loan"
+          value={count("OUT")}
+          href={filterHref("OUT")}
+          icon={<TruckIcon className="h-5 w-5" />}
+          tone={count("OUT") ? "brand" : "neutral"}
         />
-        <StatCard
-          title="Add Item"
-          href="#add"
-          cta="Add equipment"
-          items={[
-            { text: "Register new gear" },
-            { text: "Musical or technical category" },
-          ]}
+        <KpiCard
+          label="Maintenance"
+          value={count("MAINTENANCE")}
+          href={filterHref("MAINTENANCE")}
+          icon={<AlertIcon className="h-5 w-5" />}
+          tone={count("MAINTENANCE") ? "warn" : "neutral"}
         />
       </div>
 
-      {/* Add form */}
       <div className="mb-6" id="add">
         <Panel title="Add equipment">
-          <form action={addEquipment} className="flex flex-wrap items-end gap-3 p-4">
+          <form action={addEquipment} className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_2fr_auto] lg:items-end">
             <label className="text-xs font-medium text-zinc-600">
-              Item name *
+              Item name <span className="text-red-500">*</span>
               <input
                 name="name"
                 required
-                placeholder="e.g. Yamaha Keyboard / HDMI Cable"
-                className="mt-1 block w-56 rounded border border-zinc-300 px-3 py-2 text-sm"
+                placeholder="e.g. Yamaha PSR Keyboard"
+                className={`${inputCls} mt-1`}
               />
             </label>
             <label className="text-xs font-medium text-zinc-600">
               Category
-              <select
-                name="category"
-                defaultValue="TECHNICAL"
-                className="mt-1 block rounded border border-zinc-300 px-3 py-2 text-sm"
-              >
+              <select name="category" defaultValue="TECHNICAL" className={`${selectCls} mt-1 w-full`}>
                 <option value="MUSICAL">Musical</option>
-                <option value="TECHNICAL">Technical</option>
+                <option value="TECHNICAL">Technical / Media</option>
               </select>
             </label>
             <label className="text-xs font-medium text-zinc-600">
               Condition
-              <select
-                name="condition"
-                defaultValue="Good"
-                className="mt-1 block rounded border border-zinc-300 px-3 py-2 text-sm"
-              >
+              <select name="condition" defaultValue="Good" className={`${selectCls} mt-1 w-full`}>
                 {CONDITIONS.map((c) => (
                   <option key={c}>{c}</option>
                 ))}
@@ -108,39 +111,53 @@ export default async function InventoryPage() {
             </label>
             <label className="text-xs font-medium text-zinc-600">
               Notes
-              <input
-                name="notes"
-                placeholder="Serial no., brand, location…"
-                className="mt-1 block w-48 rounded border border-zinc-300 px-3 py-2 text-sm"
-              />
+              <input name="notes" placeholder="Serial no., brand, storage location…" className={`${inputCls} mt-1`} />
             </label>
-            <button
-              type="submit"
-              className="rounded bg-success px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
-            >
-              + Add Item
-            </button>
+            <SubmitButton className={btn.success} pendingLabel="Adding…">
+              + Add item
+            </SubmitButton>
           </form>
         </Panel>
       </div>
 
-      {/* Inventory table */}
-      <Panel id="inventory" title="All Equipment" badge={`${items.length} items`}>
+      <Panel
+        id="inventory"
+        title={status ? `${STATUS_META[status]?.label ?? "Filtered"} equipment` : "All equipment"}
+        badge={items.length}
+      >
+        <form className="flex flex-wrap items-center gap-2 border-b border-zinc-100 px-4 py-3" action="/admin/inventory">
+          <select name="category" defaultValue={category} aria-label="Category" className={`${selectCls} py-1.5 text-xs`}>
+            <option value="">All categories</option>
+            <option value="MUSICAL">Musical</option>
+            <option value="TECHNICAL">Technical / Media</option>
+          </select>
+          <select name="status" defaultValue={status} aria-label="Status" className={`${selectCls} py-1.5 text-xs`}>
+            <option value="">Any status</option>
+            <option value="AVAILABLE">Available</option>
+            <option value="OUT">Out on loan</option>
+            <option value="MAINTENANCE">Maintenance</option>
+          </select>
+          <button type="submit" className={`${btn.secondary} ${btn.sm}`}>
+            Filter
+          </button>
+        </form>
+
         {items.length === 0 ? (
-          <div className="px-4 py-10 text-center text-sm text-zinc-500">
-            No equipment registered yet — add your first item above.
-          </div>
+          <EmptyState
+            icon={<BoxIcon className="h-6 w-6" />}
+            title={all.length ? "No items match this filter" : "No equipment registered yet"}
+            text={all.length ? undefined : "Add your first item above."}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-zinc-200 bg-zinc-50 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                  <th className="px-4 py-2.5">Item</th>
-                  <th className="px-4 py-2.5">Category</th>
-                  <th className="px-4 py-2.5">Condition</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5">Notes</th>
-                  <th className="px-4 py-2.5 text-right">Actions</th>
+              <thead className="border-b border-zinc-200 bg-zinc-50">
+                <tr>
+                  <th className={th}>Item</th>
+                  <th className={`${th} hidden md:table-cell`}>Category</th>
+                  <th className={th}>Status</th>
+                  <th className={`${th} hidden text-right sm:table-cell`}>Times borrowed</th>
+                  <th className={th}>Update</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100">
@@ -148,33 +165,31 @@ export default async function InventoryPage() {
                   const st = STATUS_META[item.status] ?? STATUS_META.AVAILABLE;
                   return (
                     <tr key={item.id} className="hover:bg-zinc-50">
-                      <td className="px-4 py-2.5 font-medium text-zinc-900">
-                        {item.name}
+                      <td className={td}>
+                        <p className="font-medium text-zinc-900">{item.name}</p>
+                        {item.notes && <p className="max-w-xs truncate text-xs text-zinc-500">{item.notes}</p>}
                       </td>
-                      <td className="px-4 py-2.5 text-zinc-600">
+                      <td className={`${td} hidden text-zinc-600 md:table-cell`}>
                         {CATEGORY_LABELS[item.category] ?? item.category}
                       </td>
-                      <td className="px-4 py-2.5 text-zinc-600">
-                        {item.condition}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <span
-                          className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${st.cls}`}
-                        >
+                      <td className={td}>
+                        <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${st.cls}`}>
                           {st.label}
                         </span>
+                        <p className="mt-0.5 text-xs text-zinc-500">Condition: {item.condition}</p>
                       </td>
-                      <td className="max-w-[200px] truncate px-4 py-2.5 text-zinc-500">
-                        {item.notes ?? "—"}
+                      <td className={`${td} hidden text-right tabular-nums text-zinc-600 sm:table-cell`}>
+                        {item._count.requestItems}
                       </td>
-                      <td className="px-4 py-2.5">
-                        <div className="flex items-center justify-end gap-2">
-                          <form action={updateEquipment} className="flex items-center gap-1.5">
+                      <td className={td}>
+                        <div className="flex items-center gap-2">
+                          <form action={updateEquipment} className="flex flex-wrap items-center gap-1.5">
                             <input type="hidden" name="id" value={item.id} />
                             <select
                               name="condition"
                               defaultValue={item.condition}
-                              className="rounded border border-zinc-300 px-1.5 py-1 text-xs"
+                              aria-label={`Condition of ${item.name}`}
+                              className={`${selectCls} px-1.5 py-1 text-xs`}
                             >
                               {CONDITIONS.map((c) => (
                                 <option key={c}>{c}</option>
@@ -183,30 +198,31 @@ export default async function InventoryPage() {
                             <select
                               name="status"
                               defaultValue={item.status}
-                              className="rounded border border-zinc-300 px-1.5 py-1 text-xs"
+                              aria-label={`Status of ${item.name}`}
+                              className={`${selectCls} px-1.5 py-1 text-xs`}
                             >
                               <option value="AVAILABLE">Available</option>
                               <option value="OUT">Out</option>
                               <option value="MAINTENANCE">Maintenance</option>
                             </select>
-                            <button
-                              type="submit"
-                              className="rounded bg-brand px-2.5 py-1 text-xs font-semibold text-white hover:opacity-90"
-                            >
+                            <SubmitButton className={`${btn.primary} ${btn.sm}`} pendingLabel="…">
                               Save
-                            </button>
+                            </SubmitButton>
                           </form>
                           <form action={deleteEquipment}>
                             <input type="hidden" name="id" value={item.id} />
-                            <button
-                              type="submit"
-                              className="rounded bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-200"
-                              title={
-                                "Delete item"
+                            <ConfirmButton
+                              message={
+                                item._count.requestItems > 0
+                                  ? `"${item.name}" appears on past requests, so it will be marked as Maintenance instead of deleted. Continue?`
+                                  : `Delete "${item.name}" from the inventory?`
                               }
+                              title={`Delete ${item.name}`}
+                              pendingLabel="…"
+                              className="rounded-md px-2 py-1 text-sm text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600"
                             >
                               ✕
-                            </button>
+                            </ConfirmButton>
                           </form>
                         </div>
                       </td>
