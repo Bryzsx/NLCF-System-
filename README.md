@@ -7,22 +7,25 @@ New Life in Christ Fellowship, Inc. (Mother Church), Worship Ministry.
 
 - **Next.js 16** (App Router, Turbopack) + TypeScript + Tailwind CSS 4
 - **NextAuth (Auth.js v5)** — Sign in with Google
-- **Prisma 7 + SQLite** (local dev) → PostgreSQL (production, planned)
-- **Vercel** hosting (planned)
+- **Prisma 7 + PostgreSQL** — local `prisma dev` database on your PC, **Neon** in production
+- **Vercel** hosting
 
 ## Quick start
 
 ```bash
 npm install
-npm run dev        # http://localhost:3000
+npm run db:local     # start the local Postgres (runs in the background)
+npm run db:migrate   # create the tables (first time, and after schema changes)
+npm run dev          # http://localhost:3000
 ```
 
-The database is created automatically at `prisma/dev.db`.
-After changing `prisma/schema.prisma`, run:
+`npm run db:local` prints the connection string; `.env` should contain:
 
-```bash
-npm run db:migrate
 ```
+DATABASE_URL="postgres://postgres:postgres@localhost:51214/template1?sslmode=disable"
+```
+
+After a PC restart, run `npm run db:local` again before `npm run dev`.
 
 ## Signing in
 
@@ -56,6 +59,49 @@ production automatically.
 - Admins can also promote other users from **Admin → Users & Roles**, and assign a
   leader title: Music Ministry Leader · Worship Director · Media Ministry
   Leader · Treasurer.
+
+## Deploying (Neon + Vercel)
+
+One-time setup, about 15 minutes.
+
+### 1. Import the project on Vercel
+1. [vercel.com/new](https://vercel.com/new) → import **Bryzsx/NLCF-System-** → Deploy.
+   The first deploy fails because there is no database yet — that's expected.
+
+### 2. Add the Neon database
+1. In the Vercel project: **Storage → Create Database → Neon** (free plan), and
+   connect it to the project for **Production, Preview and Development**.
+2. This adds `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` automatically.
+   Tables are created by `prisma migrate deploy` on every deploy
+   (the `vercel-build` script).
+
+### 3. Google sign-in
+1. [Google Cloud Console → Credentials](https://console.cloud.google.com/apis/credentials)
+   → **Create credentials → OAuth client ID** → *Web application*
+   (configure the consent screen first if asked: External, app name "NLCF Worship Ministry").
+2. **Authorized redirect URI:** `https://YOUR-PROJECT.vercel.app/api/auth/callback/google`
+   (use your real Vercel domain; add `http://localhost:3000/api/auth/callback/google` too
+   if you want Google sign-in locally).
+3. Publish the consent screen (**Audience → Publish app**) so any Gmail user can sign in.
+
+### 4. Environment variables (Vercel → Settings → Environment Variables)
+
+| Name | Value |
+|------|-------|
+| `AUTH_SECRET` | a new random secret: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
+| `GOOGLE_CLIENT_ID` | from step 3 |
+| `GOOGLE_CLIENT_SECRET` | from step 3 |
+| `ADMIN_EMAILS` | Gmail address(es) of the first admin(s), comma-separated |
+
+Then **Deployments → ⋯ → Redeploy**.
+
+### 5. First sign-in
+1. Open the site and sign in with Google using an `ADMIN_EMAILS` address.
+2. **Users & Roles:** give leaders their titles (Music Ministry Leader,
+   Worship Ministry Director…) after they sign in once.
+3. **Equipment:** add the ministry's real equipment.
+
+The dev login form is never available in production.
 
 ## How it works
 
@@ -91,7 +137,7 @@ production automatically.
 prisma/schema.prisma      # Database schema (users, requests, equipment, signatures, custody)
 src/auth.ts               # NextAuth config (Google + dev login, roles)
 src/proxy.ts              # Route protection (Next 16 "middleware")
-src/lib/prisma.ts         # Prisma client (SQLite driver adapter)
+src/lib/prisma.ts         # Prisma client (PostgreSQL driver adapter)
 src/lib/session.ts        # requireUser / requireAdmin helpers
 src/app/page.tsx          # Home = login screen (centered card)
 src/app/login/            # Sign-in page + server actions
@@ -113,7 +159,8 @@ src/components/styles.ts  # Button / input class strings (client-safe)
 - [x] **Phase 2** — Borrowing request form, e-signatures, approval chain
 - [x] **Phase 3** — Release/return custody log, equipment inventory, overdue tracking
 - [x] **Phase 4** — Borrower history, PDF export of the agreement, reports
-- [ ] **Phase 5** — Deploy (Vercel + hosted database), go live
+- [x] **Phase 5a** — PostgreSQL (local `prisma dev` + Neon), Vercel build with migrations
+- [ ] **Phase 5b** — Create Neon DB + Google OAuth on Vercel, go live (see *Deploying*)
 
 ## Testing
 

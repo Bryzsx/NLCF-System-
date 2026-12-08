@@ -130,8 +130,8 @@ export function isOverdue(r: {
 }): boolean {
   if (r.status !== "RELEASED") return false;
   const due = r.dateTo ?? r.dateFrom;
-  // grace: considered overdue only after the end of the due day
-  const endOfDay = new Date(due);
-  endOfDay.setHours(23, 59, 59, 999);
-  return endOfDay.getTime() < Date.now();
+  // Dates of use are stored as UTC midnight of the calendar day. Overdue only
+  // after that day ends in the Philippines (UTC+8), whatever the server's timezone.
+  const endOfDayPH = due.getTime() + 24 * 3600_000 - 8 * 3600_000 - 1;
+  return endOfDayPH < Date.now();
 }

@@ -1,5 +1,5 @@
 // NLCF Worship Ministry — Equipment Borrowing System
-// Prisma 7 schema (SQLite)
+// Prisma 7 schema (PostgreSQL — local `prisma dev`, Neon in production)
 
 generator client {
   provider = "prisma-client"
@@ -7,7 +7,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
 }
 
 // ─── Auth (NextAuth / Auth.js) ───────────────────────────────────

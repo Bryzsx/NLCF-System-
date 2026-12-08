@@ -21,7 +21,12 @@ export default async function BorrowersPage({
     where: {
       requests: { some: {} },
       ...(query
-        ? { OR: [{ name: { contains: query } }, { email: { contains: query } }] }
+        ? {
+            OR: [
+              { name: { contains: query, mode: "insensitive" as const } },
+              { email: { contains: query, mode: "insensitive" as const } },
+            ],
+          }
         : {}),
     },
     include: {

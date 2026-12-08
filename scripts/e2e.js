@@ -314,6 +314,6 @@ async function drawSignature(page) {
 
   // Leave the database clean after a passing run (keep data to debug failures)
   if (!process.exitCode && !process.env.KEEP_TEST_DATA) {
-    require("./clear-test-data.js");
+    require("child_process").execSync("npx tsx scripts/clear-test-data.ts", { stdio: "inherit" });
   }
 })();
