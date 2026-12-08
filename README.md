@@ -1,36 +1,88 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# NLCF Worship Ministry — Equipment Borrowing System
 
-## Getting Started
+Digital version of the **Equipment Borrowing and Accountability Agreement** for
+New Life in Christ Fellowship, Inc. (Mother Church), Worship Ministry.
 
-First, run the development server:
+## Tech stack
+
+- **Next.js 16** (App Router, Turbopack) + TypeScript + Tailwind CSS 4
+- **NextAuth (Auth.js v5)** — Sign in with Google
+- **Prisma 7 + SQLite** (local dev) → PostgreSQL (production, planned)
+- **Vercel** hosting (planned)
+
+## Quick start
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev        # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The database is created automatically at `prisma/dev.db`.
+After changing `prisma/schema.prisma`, run:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run db:migrate
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Signing in
 
-## Learn More
+### Option A — Google sign-in (production)
 
-To learn more about Next.js, take a look at the following resources:
+1. Go to [Google Cloud Console → Credentials](https://console.cloud.google.com/apis/credentials)
+2. **Create OAuth client ID** → Web application
+3. Authorized redirect URI:
+   `http://localhost:3000/api/auth/callback/google`
+   (add `https://YOUR-DOMAIN/api/auth/callback/google` after deploying)
+4. Copy the Client ID and Client Secret into `.env`:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+   ```
+   GOOGLE_CLIENT_ID="....apps.googleusercontent.com"
+   GOOGLE_CLIENT_SECRET="..."
+   ```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+5. Restart the dev server. The login page now shows **Continue with Google**.
 
-## Deploy on Vercel
+### Option B — Dev login (local testing only)
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+While `GOOGLE_CLIENT_ID` is empty **and** you run `npm run dev`, the login
+page shows a **Dev login** form (any email + name). This is disabled in
+production automatically.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### Admin accounts
+
+- Everyone who signs in becomes a **User** by default.
+- Emails listed in `ADMIN_EMAILS` (comma-separated in `.env`) become
+  **Admin** automatically on sign-in.
+- Admins can also promote other users from **Admin → Users**, and assign a
+  leader title: Music Ministry Leader · Worship Director · Media Ministry
+  Leader · Treasurer.
+
+## Roles
+
+| Role | Access |
+|------|--------|
+| User | Create and track own borrowing requests, e-sign |
+| Admin | Everything + approvals, custody log, inventory, user management, reports |
+
+## Project structure
+
+```
+prisma/schema.prisma      # Database schema (users, requests, equipment, signatures, custody)
+src/auth.ts               # NextAuth config (Google + dev login, roles)
+src/proxy.ts              # Route protection (Next 16 "middleware")
+src/lib/prisma.ts         # Prisma client (SQLite driver adapter)
+src/lib/session.ts        # requireUser / requireAdmin helpers
+src/app/page.tsx          # Landing page
+src/app/login/            # Sign-in page + server actions
+src/app/dashboard/        # User dashboard (my requests)
+src/app/admin/            # Admin panel (users, coming: approvals/inventory/reports)
+src/components/TopBar.tsx # Shared navigation
+```
+
+## Roadmap
+
+- [x] **Phase 1** — Auth (Google), roles, user + admin dashboards
+- [ ] **Phase 2** — Borrowing request form, e-signatures, approval chain
+- [ ] **Phase 3** — Release/return custody log, equipment inventory, overdue tracking
+- [ ] **Phase 4** — Borrower history, PDF export of the agreement, reports
+- [ ] **Phase 5** — Deploy (Vercel + hosted database), go live
