@@ -92,6 +92,10 @@ One-time setup, about 15 minutes.
 | `GOOGLE_CLIENT_ID` | from step 3 |
 | `GOOGLE_CLIENT_SECRET` | from step 3 |
 | `ADMIN_EMAILS` | Gmail address(es) of the first admin(s), comma-separated |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | web-push public key (see *Notifications & PWA*) |
+| `VAPID_PRIVATE_KEY` | web-push private key (keep secret) |
+| `VAPID_SUBJECT` | e.g. `mailto:you@example.com` |
+| `CRON_SECRET` | random string; guards the daily overdue cron |
 
 Then **Deployments → ⋯ → Redeploy**.
 
@@ -115,6 +119,25 @@ The dev login form is never available in production.
 4. On **return**, the custodian records each item's condition. Items come back
    as *Available*, or *Maintenance* if returned Poor/Damaged. Overdue loans are
    flagged on the dashboards.
+
+## Notifications & PWA
+
+- **In-app bell** in the top bar: unread badge, latest12 notifications,
+  mark-as-read. Events: request submitted for review, approved, rejected,
+  released, returned, cancelled, overdue, due today.
+- **Web push**: click **Enable** in the bell dropdown to allow browser
+  notifications (works with the app installed as a PWA / with the tab closed).
+  Driven by `public/sw.js` + VAPID keys in `.env`.
+- **Daily cron** (`/api/cron/overdue`, Vercel cron at 08:00 PH) flags overdue
+  and due-today loans — guarded by `CRON_SECRET`.
+- **Installable**: manifest + icons in `public/` → "Add to Home Screen" on
+  phones, standalone window on desktop.
+
+Regenerate VAPID keys with:
+
+```bash
+node -e "console.log(require('web-push').generateVAPIDKeys())"
+```
 
 ## Exporting
 
@@ -160,7 +183,9 @@ src/components/styles.ts  # Button / input class strings (client-safe)
 - [x] **Phase 3** — Release/return custody log, equipment inventory, overdue tracking
 - [x] **Phase 4** — Borrower history, PDF export of the agreement, reports
 - [x] **Phase 5a** — PostgreSQL (local `prisma dev` + Neon), Vercel build with migrations
-- [ ] **Phase 5b** — Create Neon DB + Google OAuth on Vercel, go live (see *Deploying*)
+- [x] **Phase 5b** — Neon DB + Google OAuth on Vercel, live at https://nlcf-worship.vercel.app
+- [x] **Phase 6a** — Notifications (in-app bell + web push), PWA install, daily overdue cron, CI
+- [ ] **Phase 6b** — UI polish (visuals, mobile, forms, admin dashboard) · custom domain `nlcfchurch.com`
 
 ## Testing
 

@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-e2e:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+      AUTH_SECRET: ci-only-secret-not-used-in-production
+      # CI uses the dev login form (no Google credentials here)
+      CRON_SECRET: ci-cron-secret
+      NEXT_PUBLIC_VAPID_PUBLIC_KEY: BP2DX8nd5jezCoEyGu5H2CjD_x7bWKANz_ijZx5aDV--E9KD9ig_sdtPRZJ_LUkJfrg67dB8xF5KHdfArDf78oo
+      VAPID_PRIVATE_KEY: Nq2xTDk47MBK1D9Tb4Ttq3FGad0ZAFHXuRR5tMi-P7M
+      VAPID_SUBJECT: mailto:ci@example.com
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Apply database migrations
+        run: npx prisma migrate deploy
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Start dev server and wait for readiness
+        run: |
+          npm run dev > dev.log 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -sf http://localhost:3000/login > /dev/null; then
+              echo "Dev server ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Dev server failed to start"
+          cat dev.log
+          exit 1
+
+      - name: Run end-to-end tests
+        run: npm run e2e
+
+      - name: Dump dev server log on failure
+        if: failure()
+        run: cat dev.log || true
+
+      - name: Upload failure screenshot
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failure-screenshot
+          path: scripts/e2e-failure.png
+          if-no-files-found: ignore

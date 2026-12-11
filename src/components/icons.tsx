@@ -35,3 +35,12 @@ export const InboxIcon = base("M3 13h5l2 3h4l2-3h5M5 5h14l2 8v6a1 1 0 0 1-1 1H4a
 export const PrintIcon = base("M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z");
 export const LogoutIcon = base("M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h10");
 export const ArrowRightIcon = base("M5 12h14M13 6l6 6-6 6");
+export const BellIcon = base(
+  "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"
+);
+export const BellOffIcon = base(
+  "M8.7 3.7A6 6 0 0 1 18 8c0 2.3.3 4 .8 5.3M17 17H3s3-2 3-9c0-.6.1-1.2.2-1.7M10.3 21a1.94 1.94 0 0 0 3.4 0M2 2l20 20"
+);
+export const CheckCircleIcon = base(
+  "M22 11.1V12a10 10 0 1 1-5.9-9.1M22 4 12 14.01l-3-3"
+);

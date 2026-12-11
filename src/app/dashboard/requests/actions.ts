@@ -2,7 +2,8 @@
 
 import { prisma } from "@/lib/prisma";
 import { requireUser, requireAdmin } from "@/lib/session";
-import { canApprove, signerRoleFor, formatDate } from "@/lib/status";
+import { canApprove, signerRoleFor, formatDate, RETURN_LABELS } from "@/lib/status";
+import { notify, approversFor } from "@/lib/notify";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 
@@ -133,6 +134,14 @@ export async function signAsBorrower(formData: FormData) {
     }),
   ]);
 
+  await notify({
+    userIds: await approversFor("PENDING_MUSIC_APPROVAL"),
+    type: "APPROVAL_NEEDED",
+    title: "New request to review",
+    body: `${request.reference} — ${request.activity} is waiting for your approval.`,
+    link: `/dashboard/requests/${requestId}`,
+  });
+
   revalidatePath(`/dashboard/requests/${requestId}`);
   redirect(`/dashboard/requests/${requestId}`);
 }
@@ -172,6 +181,25 @@ export async function approveRequest(formData: FormData) {
     }),
   ]);
 
+  const link = `/dashboard/requests/${requestId}`;
+  if (nextStatus === "APPROVED") {
+    await notify({
+      userIds: [request.submittedById],
+      type: "APPROVED",
+      title: "Request approved 🎉",
+      body: `${request.reference} — ${request.activity} is approved and awaiting release.`,
+      link,
+    });
+  } else {
+    await notify({
+      userIds: await approversFor(nextStatus),
+      type: "APPROVAL_NEEDED",
+      title: "New request to review",
+      body: `${request.reference} — ${request.activity} passed the Music Leader step and awaits the Director.`,
+      link,
+    });
+  }
+
   revalidatePath(`/dashboard/requests/${requestId}`);
   redirect(`/dashboard/requests/${requestId}`);
 }
@@ -198,6 +226,14 @@ export async function rejectRequest(formData: FormData) {
       status: "REJECTED",
       rejectionReason: reason || "No reason provided",
     },
+  });
+
+  await notify({
+    userIds: [request.submittedById],
+    type: "REJECTED",
+    title: "Request rejected",
+    body: `${request.reference} — ${request.activity}: ${reason || "No reason provided"}`,
+    link: `/dashboard/requests/${requestId}`,
   });
 
   revalidatePath(`/dashboard/requests/${requestId}`);
@@ -246,6 +282,14 @@ export async function releaseEquipment(formData: FormData) {
       data: { status: "RELEASED" },
     }),
   ]);
+
+  await notify({
+    userIds: [request.submittedById],
+    type: "RELEASED",
+    title: "Equipment released",
+    body: `${request.reference} — ${request.activity} is now out on loan. Return it by ${formatDate(request.dateTo ?? request.dateFrom)}.`,
+    link: `/dashboard/requests/${requestId}`,
+  });
 
   revalidatePath(`/dashboard/requests/${requestId}`);
   revalidatePath("/admin");
@@ -324,6 +368,16 @@ export async function returnEquipment(formData: FormData) {
     }),
   ]);
 
+  await notify({
+    userIds: [request.submittedById],
+    type: "RETURNED",
+    title: "Equipment returned",
+    body: `${request.reference} — ${request.activity} was checked in (${
+      RETURN_LABELS[returnStatus] ?? returnStatus
+    }).`,
+    link: `/dashboard/requests/${requestId}`,
+  });
+
   revalidatePath(`/dashboard/requests/${requestId}`);
   revalidatePath("/admin");
   redirect(`/dashboard/requests/${requestId}`);
@@ -343,6 +397,18 @@ export async function cancelRequest(formData: FormData) {
       where: { id: requestId },
       data: { status: "CANCELLED" },
     });
+
+    // Tell whoever was about to review it
+    const approvers = await approversFor(request.status);
+    if (approvers.length > 0) {
+      await notify({
+        userIds: approvers,
+        type: "CANCELLED",
+        title: "Request cancelled",
+        body: `${request.reference} — ${request.activity} was cancelled by the borrower.`,
+        link: `/dashboard/requests/${requestId}`,
+      });
+    }
   }
 
   revalidatePath("/dashboard");

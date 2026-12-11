@@ -19,8 +19,25 @@ async function main() {
   const equipment = await prisma.equipment.deleteMany({
     where: { name: { startsWith: "E2E " }, requestItems: { none: {} } },
   });
+
+  // Notifications pointing at requests that no longer exist (dangling links)
+  const [notifs, existing] = await Promise.all([
+    prisma.notification.findMany({
+      where: { link: { startsWith: "/dashboard/requests/" } },
+      select: { id: true, link: true },
+    }),
+    prisma.borrowRequest.findMany({ select: { id: true } }),
+  ]);
+  const alive = new Set(existing.map((r) => r.id));
+  const dangling = notifs
+    .filter((n) => !alive.has((n.link ?? "").replace("/dashboard/requests/", "")))
+    .map((n) => n.id);
+  const removedNotifs = await prisma.notification.deleteMany({
+    where: { id: { in: dangling } },
+  });
+
   console.log(
-    `Removed ${requests.count} test request(s) and ${equipment.count} test inventory item(s).`
+    `Removed ${requests.count} test request(s), ${equipment.count} test inventory item(s) and ${removedNotifs.count} stale notification(s).`
   );
 }
 

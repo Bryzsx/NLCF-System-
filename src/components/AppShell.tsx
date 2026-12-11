@@ -13,6 +13,7 @@ import {
   ChartIcon,
   LogoutIcon,
 } from "./icons";
+import NotificationBell from "./NotificationBell";
 
 type User = {
   id: string;
@@ -58,11 +59,26 @@ export default async function AppShell({
   const displayName = user.name ?? user.email ?? "Member";
   const roleLabel = isAdmin ? LEADER_TITLES[user.leaderTitle ?? ""] ?? "Admin" : "Member";
 
-  const [toSign, toApprove] = await Promise.all([
+  const [toSign, toApprove, notifications, unreadCount] = await Promise.all([
     prisma.borrowRequest.count({
       where: { submittedById: user.id, status: "PENDING_BORROWER_SIGNATURE" },
     }),
     isAdmin ? approvalsWaitingFor(user) : Promise.resolve(0),
+    prisma.notification.findMany({
+      where: { userId: user.id },
+      orderBy: { createdAt: "desc" },
+      take: 12,
+      select: {
+        id: true,
+        type: true,
+        title: true,
+        body: true,
+        link: true,
+        readAt: true,
+        createdAt: true,
+      },
+    }),
+    prisma.notification.count({ where: { userId: user.id, readAt: null } }),
   ]);
 
   const date = new Date().toLocaleDateString("en-US", {
@@ -108,6 +124,15 @@ export default async function AppShell({
         </div>
         <div className="flex items-center gap-3">
           <span className="hidden text-sm text-white/90 md:inline">{date}</span>
+          <NotificationBell
+            items={notifications.map((n) => ({
+              ...n,
+              readAt: n.readAt?.toISOString() ?? null,
+              createdAt: n.createdAt.toISOString(),
+            }))}
+            unread={unreadCount}
+            vapidKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""}
+          />
           <span
             title={`${displayName} · ${roleLabel}`}
             className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20 text-sm font-bold"
