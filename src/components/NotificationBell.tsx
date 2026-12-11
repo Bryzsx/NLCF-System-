@@ -180,7 +180,7 @@ export default function NotificationBell({
   }
 
   return (
-    <div ref={wrapRef} className="relative print:hidden">
+    <div ref={wrapRef} className="relative shrink-0 print:hidden">
       <button
         type="button"
         aria-label={

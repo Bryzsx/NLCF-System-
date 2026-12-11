@@ -5,6 +5,18 @@ import RequestForm from "./RequestForm";
 
 export const instant = false;
 
+/** Friendly copy for the `?error=` params the create action can redirect back with. */
+const ERROR_COPY: Record<string, { title: string; body: string }> = {
+  missing: {
+    title: "Please check the form",
+    body: "Fill in all the required fields (marked with *) and add at least one equipment item before creating the request.",
+  },
+  dates: {
+    title: "Please check the dates",
+    body: "The “Until” date can't be earlier than the “Date of use” — adjust the date range and try again.",
+  },
+};
+
 export default async function NewRequestPage({
   searchParams,
 }: {
@@ -34,11 +46,13 @@ export default async function NewRequestPage({
       />
 
       {error && (
-        <div className="mb-6">
-          <Alert tone="danger" title="Please check the form">
-            {error === "dates"
-              ? "The end date can't be before the date of use."
-              : "Fill in all required fields and add at least one equipment item."}
+        <div id="form-error" className="mb-6 scroll-mt-28">
+          <Alert
+            tone="danger"
+            title={ERROR_COPY[error]?.title ?? "Please check the form"}
+          >
+            {ERROR_COPY[error]?.body ??
+              "Something needs your attention — review the form below and try again."}
           </Alert>
         </div>
       )}

@@ -28,14 +28,16 @@ export default async function UsersPage({
         subtitle="Everyone who signs in starts as a member. Promote leaders to admin and give them their title — approvals follow the title."
       />
 
-      <div className="mb-4 space-y-3">
-        {saved && <Alert tone="success" title="Changes saved." />}
-        {error === "self" && (
-          <Alert tone="danger" title="You can't remove your own admin access.">
-            Ask another admin to change your role.
-          </Alert>
-        )}
-      </div>
+      {(saved || error) && (
+        <div className="mb-4 space-y-3">
+          {saved && <Alert tone="success" title="Changes saved." />}
+          {error === "self" && (
+            <Alert tone="danger" title="You can't remove your own admin access.">
+              Ask another admin to change your role.
+            </Alert>
+          )}
+        </div>
+      )}
 
       {/* Who signs what */}
       <div className="mb-6 grid gap-4 sm:grid-cols-2">
@@ -71,15 +73,17 @@ export default async function UsersPage({
             </thead>
             <tbody className="divide-y divide-zinc-100">
               {users.map((u) => (
-                <tr key={u.id} className="hover:bg-zinc-50">
+                <tr key={u.id} className="transition-colors hover:bg-zinc-50">
                   <td className={td}>
-                    <p className="font-medium text-zinc-900">
+                    <p className="max-w-[16rem] truncate font-medium text-zinc-900" title={u.name ?? undefined}>
                       {u.name ?? "—"}
                       {u.id === admin.id && (
                         <span className="ml-1.5 text-xs font-normal text-zinc-400">(you)</span>
                       )}
                     </p>
-                    <p className="text-xs text-zinc-500">{u.email}</p>
+                    <p className="max-w-[16rem] truncate text-xs text-zinc-500" title={u.email}>
+                      {u.email}
+                    </p>
                   </td>
                   <td className={`${td} text-right tabular-nums text-zinc-600`}>
                     {u._count.requests}
@@ -91,7 +95,7 @@ export default async function UsersPage({
                         name="role"
                         defaultValue={u.role}
                         aria-label={`Role for ${u.name ?? u.email}`}
-                        className={`${selectCls} py-1.5 text-xs`}
+                        className={`${selectCls} min-h-10 px-2 text-xs`}
                       >
                         <option value="USER">Member</option>
                         <option value="ADMIN">Admin</option>
@@ -100,7 +104,7 @@ export default async function UsersPage({
                         name="leaderTitle"
                         defaultValue={u.leaderTitle ?? ""}
                         aria-label={`Leader title for ${u.name ?? u.email}`}
-                        className={`${selectCls} py-1.5 text-xs`}
+                        className={`${selectCls} min-h-10 px-2 text-xs`}
                       >
                         <option value="">No title</option>
                         {Object.entries(LEADER_TITLES).map(([value, label]) => (
@@ -109,7 +113,7 @@ export default async function UsersPage({
                           </option>
                         ))}
                       </select>
-                      <button type="submit" className={`${btn.primary} ${btn.sm}`}>
+                      <button type="submit" className={`${btn.primary} ${btn.sm} min-h-10`}>
                         Save
                       </button>
                     </form>
@@ -119,6 +123,9 @@ export default async function UsersPage({
             </tbody>
           </table>
         </div>
+        <p className="border-t border-zinc-100 px-4 py-2 text-xs text-zinc-400 md:hidden print:hidden">
+          Scroll sideways to see every column →
+        </p>
       </Panel>
       <p className="mt-3 text-xs text-zinc-500">
         Titles only apply to admins. Each approver title can be held by one person — assigning it

@@ -54,6 +54,12 @@ export default function SignaturePad({
     e.preventDefault();
     const ctx = canvasRef.current?.getContext("2d");
     if (!ctx) return;
+    // Keep drawing even if the pointer slips off the pad (mouse or finger)
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* capture unsupported — the leave handler still stops the stroke */
+    }
     drawing.current = true;
     hasDrawn.current = true;
     setCanClear(true);
@@ -106,14 +112,17 @@ export default function SignaturePad({
         onPointerDown={start}
         onPointerMove={move}
         onPointerUp={end}
+        onPointerCancel={end}
         onPointerLeave={end}
         style={{ height }}
         aria-label="Signature drawing area"
-        className="w-full cursor-crosshair touch-none rounded-md border-2 border-dashed border-zinc-300 bg-white bg-[linear-gradient(to_bottom,transparent_calc(100%-36px),#d4d4d8_calc(100%-36px),#d4d4d8_calc(100%-35px),transparent_calc(100%-35px))]"
+        className="block w-full cursor-crosshair touch-none select-none rounded-md border-2 border-dashed border-zinc-300 bg-white bg-[linear-gradient(to_bottom,transparent_calc(100%-36px),#d4d4d8_calc(100%-36px),#d4d4d8_calc(100%-35px),transparent_calc(100%-35px))]"
       />
       <input type="hidden" ref={inputRef} name="image" />
       {error && (
-        <p className="text-sm text-red-600">Please draw your signature first.</p>
+        <p role="alert" className="text-sm font-medium text-red-600">
+          Please draw your signature first.
+        </p>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-zinc-500">
@@ -124,7 +133,7 @@ export default function SignaturePad({
             type="button"
             onClick={clear}
             disabled={!canClear}
-            className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-50 disabled:opacity-40"
+            className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-40"
           >
             Clear
           </button>
@@ -141,7 +150,8 @@ function SubmitSig({ label, disabled }: { label: string; disabled: boolean }) {
     <button
       type="submit"
       disabled={disabled || pending}
-      className="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-dark disabled:opacity-50"
+      aria-busy={pending}
+      className="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
     >
       {pending ? "Submitting…" : label}
     </button>

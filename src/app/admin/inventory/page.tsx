@@ -57,7 +57,7 @@ export default async function InventoryPage({
         subtitle="Gear the Worship Ministry lends out. Items typed on a request with the same name are linked automatically, so their status updates on release and return."
       />
 
-      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <KpiCard label="Registered" value={all.length} href={filterHref("")} icon={<BoxIcon className="h-5 w-5" />} />
         <KpiCard
           label="Available"
@@ -113,7 +113,7 @@ export default async function InventoryPage({
               Notes
               <input name="notes" placeholder="Serial no., brand, storage location…" className={`${inputCls} mt-1`} />
             </label>
-            <SubmitButton className={btn.success} pendingLabel="Adding…">
+            <SubmitButton className={`${btn.success} min-h-10`} pendingLabel="Adding…">
               + Add item
             </SubmitButton>
           </form>
@@ -126,18 +126,18 @@ export default async function InventoryPage({
         badge={items.length}
       >
         <form className="flex flex-wrap items-center gap-2 border-b border-zinc-100 px-4 py-3" action="/admin/inventory">
-          <select name="category" defaultValue={category} aria-label="Category" className={`${selectCls} py-1.5 text-xs`}>
+          <select name="category" defaultValue={category} aria-label="Category" className={`${selectCls} min-h-10 text-xs`}>
             <option value="">All categories</option>
             <option value="MUSICAL">Musical</option>
             <option value="TECHNICAL">Technical / Media</option>
           </select>
-          <select name="status" defaultValue={status} aria-label="Status" className={`${selectCls} py-1.5 text-xs`}>
+          <select name="status" defaultValue={status} aria-label="Status" className={`${selectCls} min-h-10 text-xs`}>
             <option value="">Any status</option>
             <option value="AVAILABLE">Available</option>
             <option value="OUT">Out on loan</option>
             <option value="MAINTENANCE">Maintenance</option>
           </select>
-          <button type="submit" className={`${btn.secondary} ${btn.sm}`}>
+          <button type="submit" className={`${btn.secondary} min-h-10`}>
             Filter
           </button>
         </form>
@@ -149,89 +149,113 @@ export default async function InventoryPage({
             text={all.length ? undefined : "Add your first item above."}
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="border-b border-zinc-200 bg-zinc-50">
-                <tr>
-                  <th className={th}>Item</th>
-                  <th className={`${th} hidden md:table-cell`}>Category</th>
-                  <th className={th}>Status</th>
-                  <th className={`${th} hidden text-right sm:table-cell`}>Times borrowed</th>
-                  <th className={th}>Update</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100">
-                {items.map((item) => {
-                  const st = STATUS_META[item.status] ?? STATUS_META.AVAILABLE;
-                  return (
-                    <tr key={item.id} className="hover:bg-zinc-50">
-                      <td className={td}>
-                        <p className="font-medium text-zinc-900">{item.name}</p>
-                        {item.notes && <p className="max-w-xs truncate text-xs text-zinc-500">{item.notes}</p>}
-                      </td>
-                      <td className={`${td} hidden text-zinc-600 md:table-cell`}>
-                        {CATEGORY_LABELS[item.category] ?? item.category}
-                      </td>
-                      <td className={td}>
-                        <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${st.cls}`}>
-                          {st.label}
-                        </span>
-                        <p className="mt-0.5 text-xs text-zinc-500">Condition: {item.condition}</p>
-                      </td>
-                      <td className={`${td} hidden text-right tabular-nums text-zinc-600 sm:table-cell`}>
-                        {item._count.requestItems}
-                      </td>
-                      <td className={td}>
-                        <div className="flex items-center gap-2">
-                          <form action={updateEquipment} className="flex flex-wrap items-center gap-1.5">
-                            <input type="hidden" name="id" value={item.id} />
-                            <select
-                              name="condition"
-                              defaultValue={item.condition}
-                              aria-label={`Condition of ${item.name}`}
-                              className={`${selectCls} px-1.5 py-1 text-xs`}
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="border-b border-zinc-200 bg-zinc-50">
+                  <tr>
+                    <th className={th}>Item</th>
+                    <th className={`${th} hidden md:table-cell`}>Category</th>
+                    <th className={th}>Status</th>
+                    <th className={`${th} hidden text-right sm:table-cell`}>Times borrowed</th>
+                    <th className={th}>Update</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {items.map((item) => {
+                    const st = STATUS_META[item.status] ?? STATUS_META.AVAILABLE;
+                    return (
+                      <tr key={item.id} className="transition-colors hover:bg-zinc-50">
+                        <td className={td}>
+                          <p
+                            className="max-w-[16rem] truncate font-medium text-zinc-900"
+                            title={item.name}
+                          >
+                            {item.name}
+                          </p>
+                          {item.notes && (
+                            <p className="max-w-xs truncate text-xs text-zinc-500" title={item.notes}>
+                              {item.notes}
+                            </p>
+                          )}
+                        </td>
+                        <td className={`${td} hidden text-zinc-600 md:table-cell`}>
+                          {CATEGORY_LABELS[item.category] ?? item.category}
+                        </td>
+                        <td className={td}>
+                          <span
+                            className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${st.cls}`}
+                          >
+                            {st.label}
+                          </span>
+                          <p className="mt-0.5 text-xs text-zinc-500">Condition: {item.condition}</p>
+                        </td>
+                        <td
+                          className={`${td} hidden text-right tabular-nums text-zinc-600 sm:table-cell`}
+                        >
+                          {item._count.requestItems}
+                        </td>
+                        <td className={td}>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <form
+                              action={updateEquipment}
+                              className="flex flex-wrap items-center gap-1.5"
                             >
-                              {CONDITIONS.map((c) => (
-                                <option key={c}>{c}</option>
-                              ))}
-                            </select>
-                            <select
-                              name="status"
-                              defaultValue={item.status}
-                              aria-label={`Status of ${item.name}`}
-                              className={`${selectCls} px-1.5 py-1 text-xs`}
-                            >
-                              <option value="AVAILABLE">Available</option>
-                              <option value="OUT">Out</option>
-                              <option value="MAINTENANCE">Maintenance</option>
-                            </select>
-                            <SubmitButton className={`${btn.primary} ${btn.sm}`} pendingLabel="…">
-                              Save
-                            </SubmitButton>
-                          </form>
-                          <form action={deleteEquipment}>
-                            <input type="hidden" name="id" value={item.id} />
-                            <ConfirmButton
-                              message={
-                                item._count.requestItems > 0
-                                  ? `"${item.name}" appears on past requests, so it will be marked as Maintenance instead of deleted. Continue?`
-                                  : `Delete "${item.name}" from the inventory?`
-                              }
-                              title={`Delete ${item.name}`}
-                              pendingLabel="…"
-                              className="rounded-md px-2 py-1 text-sm text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600"
-                            >
-                              ✕
-                            </ConfirmButton>
-                          </form>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                              <input type="hidden" name="id" value={item.id} />
+                              <select
+                                name="condition"
+                                defaultValue={item.condition}
+                                aria-label={`Condition of ${item.name}`}
+                                className={`${selectCls} min-h-10 px-2 text-xs`}
+                              >
+                                {CONDITIONS.map((c) => (
+                                  <option key={c}>{c}</option>
+                                ))}
+                              </select>
+                              <select
+                                name="status"
+                                defaultValue={item.status}
+                                aria-label={`Status of ${item.name}`}
+                                className={`${selectCls} min-h-10 px-2 text-xs`}
+                              >
+                                <option value="AVAILABLE">Available</option>
+                                <option value="OUT">Out</option>
+                                <option value="MAINTENANCE">Maintenance</option>
+                              </select>
+                              <SubmitButton
+                                className={`${btn.primary} ${btn.sm} min-h-10`}
+                                pendingLabel="…"
+                              >
+                                Save
+                              </SubmitButton>
+                            </form>
+                            <form action={deleteEquipment}>
+                              <input type="hidden" name="id" value={item.id} />
+                              <ConfirmButton
+                                message={
+                                  item._count.requestItems > 0
+                                    ? `"${item.name}" appears on past requests, so it will be marked as Maintenance instead of deleted. Continue?`
+                                    : `Delete "${item.name}" from the inventory?`
+                                }
+                                title={`Delete ${item.name}`}
+                                pendingLabel="…"
+                                className="flex h-10 w-10 items-center justify-center rounded-md text-sm text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                              >
+                                ✕
+                              </ConfirmButton>
+                            </form>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="border-t border-zinc-100 px-4 py-2 text-xs text-zinc-400 md:hidden print:hidden">
+              Scroll sideways to see every column →
+            </p>
+          </>
         )}
       </Panel>
     </div>

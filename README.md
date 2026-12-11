@@ -185,7 +185,8 @@ src/components/styles.ts  # Button / input class strings (client-safe)
 - [x] **Phase 5a** — PostgreSQL (local `prisma dev` + Neon), Vercel build with migrations
 - [x] **Phase 5b** — Neon DB + Google OAuth on Vercel, live at https://nlcf-worship.vercel.app
 - [x] **Phase 6a** — Notifications (in-app bell + web push), PWA install, daily overdue cron, CI
-- [ ] **Phase 6b** — UI polish (visuals, mobile, forms, admin dashboard) · custom domain `nlcfchurch.com`
+- [x] **Phase 6b** — UI polish (visuals, mobile, forms, admin dashboard)
+- [ ] **Phase 7** — Custom domain `nlcfchurch.com` (DNS at registrar → Vercel)
 
 ## Testing
 

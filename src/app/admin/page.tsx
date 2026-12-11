@@ -63,7 +63,7 @@ export default async function AdminPage() {
         }
       />
 
-      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <KpiCard
           label="Waiting for me"
           value={mine.length}
@@ -123,9 +123,14 @@ export default async function AdminPage() {
                   {pending.map((r) => {
                     const yours = isMine(r.status);
                     return (
-                      <tr key={r.id} className={yours ? "bg-amber-50/40 hover:bg-amber-50" : "hover:bg-zinc-50"}>
+                      <tr
+                        key={r.id}
+                        className={`transition-colors ${yours ? "bg-amber-50/40 hover:bg-amber-50" : "hover:bg-zinc-50"}`}
+                      >
                         <td className={td}>
-                          <p className="font-medium text-zinc-900">{r.activity}</p>
+                          <p className="max-w-[16rem] truncate font-medium text-zinc-900" title={r.activity}>
+                            {r.activity}
+                          </p>
                           <p className="text-xs text-zinc-500">{r.reference}</p>
                         </td>
                         <td className={`${td} hidden text-zinc-700 md:table-cell`}>
@@ -138,10 +143,14 @@ export default async function AdminPage() {
                         <td className={td}>
                           <StatusBadge status={r.status} />
                         </td>
-                        <td className={`${td} text-right`}>
+                        <td className={`${td} whitespace-nowrap text-right`}>
                           <Link
                             href={`/dashboard/requests/${r.id}#approve`}
-                            className={yours ? `${btn.primary} ${btn.sm}` : "font-semibold text-brand hover:underline"}
+                            className={
+                              yours
+                                ? `${btn.primary} ${btn.sm} min-h-10`
+                                : "inline-flex min-h-10 items-center font-semibold text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                            }
                           >
                             {yours ? "Review & sign" : "View"}
                           </Link>
@@ -200,13 +209,15 @@ function RequestList({
         <li key={r.id}>
           <Link
             href={`/dashboard/requests/${r.id}#custody`}
-            className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-zinc-50"
+            className="flex items-center justify-between gap-3 rounded-md px-4 py-3 transition-colors hover:bg-zinc-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
           >
             <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-zinc-900">
+              <p className="truncate text-sm font-medium text-zinc-900" title={r.activity}>
                 {r.activity} <span className="font-normal text-zinc-400">· {r.reference}</span>
               </p>
-              <p className="truncate text-xs text-zinc-500">{sub}</p>
+              <p className="truncate text-xs text-zinc-500" title={sub}>
+                {sub}
+              </p>
             </div>
             <div className="shrink-0">{right}</div>
           </Link>

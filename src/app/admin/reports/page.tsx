@@ -2,7 +2,8 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/session";
 import { parseRange, loadRequests, tally } from "@/lib/reports";
 import { STATUS_META, RETURN_LABELS, isOverdue, formatDate } from "@/lib/status";
-import { PageTitle, Panel, KpiCard } from "@/components/ui";
+import { PageTitle, Panel, KpiCard, EmptyState, btn, inputCls, th, td } from "@/components/ui";
+import { ChartIcon, CheckIcon, AlertIcon } from "@/components/icons";
 import PrintButton from "@/components/PrintButton";
 
 export const instant = false;
@@ -57,33 +58,17 @@ export default async function ReportsPage({
       >
         <label className="text-xs font-medium text-zinc-600">
           From
-          <input
-            type="date"
-            name="from"
-            defaultValue={fromStr}
-            className="mt-1 block rounded border border-zinc-300 px-2 py-1.5 text-sm"
-          />
+          <input type="date" name="from" defaultValue={fromStr} className={`${inputCls} mt-1 min-h-10`} />
         </label>
         <label className="text-xs font-medium text-zinc-600">
           To
-          <input
-            type="date"
-            name="to"
-            defaultValue={toStr}
-            className="mt-1 block rounded border border-zinc-300 px-2 py-1.5 text-sm"
-          />
+          <input type="date" name="to" defaultValue={toStr} className={`${inputCls} mt-1 min-h-10`} />
         </label>
-        <button
-          type="submit"
-          className="rounded bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark"
-        >
+        <button type="submit" className={`${btn.primary} min-h-10`}>
           Apply
         </button>
-        <div className="ml-auto flex gap-2">
-          <a
-            href={exportHref}
-            className="rounded border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
-          >
+        <div className="flex flex-wrap gap-2 sm:ml-auto">
+          <a href={exportHref} className={`${btn.secondary} min-h-10`}>
             ⬇ Export CSV
           </a>
           <PrintButton label="Print report" />
@@ -131,23 +116,30 @@ export default async function ReportsPage({
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel title="Return problems" badge={issues.length}>
           {issues.length === 0 ? (
-            <Empty text="All logged returns were complete and in good condition." />
+            <Empty
+              icon={<CheckIcon className="h-6 w-6" />}
+              title="No return problems"
+              text="All logged returns were complete and in good condition."
+            />
           ) : (
             <ul className="divide-y divide-zinc-100">
               {issues.map(({ r, log }) => (
                 <li key={r.id} className="px-4 py-3 text-sm">
-                  <div className="flex justify-between gap-2">
+                  <div className="flex flex-wrap justify-between gap-x-2 gap-y-1">
                     <Link
                       href={`/dashboard/requests/${r.id}`}
-                      className="font-medium text-brand hover:underline"
+                      className="font-medium text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                     >
                       {r.reference}
                     </Link>
-                    <span className="text-xs font-semibold text-amber-700">
+                    <span className="whitespace-nowrap text-xs font-semibold text-amber-700">
                       {RETURN_LABELS[log!.status!] ?? log!.status}
                     </span>
                   </div>
-                  <p className="text-xs text-zinc-500">
+                  <p
+                    className="line-clamp-2 text-xs text-zinc-500"
+                    title={`${r.submittedBy.name ?? r.submittedBy.email} · ${r.activity}`}
+                  >
                     {r.submittedBy.name ?? r.submittedBy.email} · {r.activity}
                   </p>
                   {log!.remarks && <p className="mt-1 text-zinc-700">{log!.remarks}</p>}
@@ -159,39 +151,45 @@ export default async function ReportsPage({
 
         <Panel title="Items returned Poor / Damaged" badge={damagedItems.length}>
           {damagedItems.length === 0 ? (
-            <Empty text="No items came back in poor or damaged condition." />
+            <Empty
+              icon={<AlertIcon className="h-6 w-6" />}
+              title="Nothing came back damaged"
+              text="No items came back in poor or damaged condition."
+            />
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-zinc-200 bg-zinc-50 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                  <th className="px-4 py-2">Item</th>
-                  <th className="px-4 py-2">Released → Returned</th>
-                  <th className="px-4 py-2">Request</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100">
-                {damagedItems.map(({ r, i }) => (
-                  <tr key={i.id}>
-                    <td className="px-4 py-2">
-                      {i.qty}× {i.itemName}
-                    </td>
-                    <td className="px-4 py-2 text-xs">
-                      {i.conditionRelease} →{" "}
-                      <span className="font-semibold text-red-700">{i.conditionReturn}</span>
-                    </td>
-                    <td className="px-4 py-2">
-                      <Link
-                        href={`/admin/borrowers/${r.submittedById}`}
-                        className="text-brand hover:underline"
-                      >
-                        {r.submittedBy.name ?? r.submittedBy.email}
-                      </Link>
-                      <p className="text-xs text-zinc-500">{r.reference}</p>
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="border-b border-zinc-200 bg-zinc-50">
+                  <tr>
+                    <th className={th}>Item</th>
+                    <th className={`${th} whitespace-nowrap`}>Released → Returned</th>
+                    <th className={th}>Request</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {damagedItems.map(({ r, i }) => (
+                    <tr key={i.id} className="transition-colors hover:bg-zinc-50">
+                      <td className={`${td} whitespace-nowrap tabular-nums`}>
+                        {i.qty}× {i.itemName}
+                      </td>
+                      <td className={`${td} whitespace-nowrap text-xs`}>
+                        {i.conditionRelease} →{" "}
+                        <span className="font-semibold text-red-700">{i.conditionReturn}</span>
+                      </td>
+                      <td className={td}>
+                        <Link
+                          href={`/admin/borrowers/${r.submittedById}`}
+                          className="text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                        >
+                          {r.submittedBy.name ?? r.submittedBy.email}
+                        </Link>
+                        <p className="text-xs text-zinc-500">{r.reference}</p>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </Panel>
       </div>
@@ -210,33 +208,38 @@ function CountTable({
   total?: number;
   unit?: string;
 }) {
-  if (rows.length === 0) return <Empty text="No data for this period." />;
+  if (rows.length === 0)
+    return <Empty icon={<ChartIcon className="h-6 w-6" />} title="No data for this period" />;
   return (
-    <table className="w-full text-sm">
-      <thead>
-        <tr className="border-b border-zinc-200 bg-zinc-50 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500">
-          <th className="px-4 py-2">{head}</th>
-          <th className="px-4 py-2 text-right">{unit}</th>
-          {total !== undefined && <th className="px-4 py-2 text-right">%</th>}
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-zinc-100">
-        {rows.map(([k, n]) => (
-          <tr key={k}>
-            <td className="px-4 py-2 text-zinc-800">{k}</td>
-            <td className="px-4 py-2 text-right font-medium tabular-nums">{n}</td>
-            {total !== undefined && (
-              <td className="px-4 py-2 text-right text-zinc-500 tabular-nums">
-                {total ? Math.round((n / total) * 100) : 0}%
-              </td>
-            )}
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="border-b border-zinc-200 bg-zinc-50">
+          <tr>
+            <th className={th}>{head}</th>
+            <th className={`${th} text-right`}>{unit}</th>
+            {total !== undefined && <th className={`${th} text-right`}>%</th>}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody className="divide-y divide-zinc-100">
+          {rows.map(([k, n]) => (
+            <tr key={k} className="transition-colors hover:bg-zinc-50">
+              <td className={`${td} max-w-[16rem] truncate text-zinc-800`} title={k}>
+                {k}
+              </td>
+              <td className={`${td} text-right font-medium tabular-nums`}>{n}</td>
+              {total !== undefined && (
+                <td className={`${td} text-right tabular-nums text-zinc-500`}>
+                  {total ? Math.round((n / total) * 100) : 0}%
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
-function Empty({ text }: { text: string }) {
-  return <p className="px-4 py-8 text-center text-sm text-zinc-500">{text}</p>;
+function Empty({ title, text, icon }: { title: string; text?: string; icon?: React.ReactNode }) {
+  return <EmptyState icon={icon} title={title} text={text} />;
 }

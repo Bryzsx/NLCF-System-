@@ -133,9 +133,9 @@ export default async function DashboardPage() {
           />
         ) : (
           <>
-            {/* Desktop table */}
+            {/* Desktop table — scrolls inside the panel on narrow widths */}
             <div className="hidden overflow-x-auto md:block">
-              <table className="w-full text-sm">
+              <table className="w-full min-w-[640px] text-sm">
                 <thead className="border-b border-zinc-200 bg-zinc-50">
                   <tr>
                     <th className={th}>Reference</th>
@@ -150,15 +150,21 @@ export default async function DashboardPage() {
                 </thead>
                 <tbody className="divide-y divide-zinc-100">
                   {myRequests.map((r) => (
-                    <tr key={r.id} className="hover:bg-zinc-50">
-                      <td className={`${td} whitespace-nowrap font-medium text-zinc-900`}>
+                    <tr key={r.id} className="transition-colors hover:bg-zinc-50">
+                      <td
+                        className={`${td} whitespace-nowrap font-medium tabular-nums text-zinc-900`}
+                      >
                         {r.reference}
                       </td>
-                      <td className={`${td} text-zinc-700`}>
-                        {r.activity}
-                        <p className="text-xs text-zinc-500">{r.venue}</p>
+                      <td className={`${td} max-w-[240px] text-zinc-700`}>
+                        <span className="block truncate font-medium" title={r.activity}>
+                          {r.activity}
+                        </span>
+                        <span className="block truncate text-xs text-zinc-500" title={r.venue}>
+                          {r.venue}
+                        </span>
                       </td>
-                      <td className={`${td} whitespace-nowrap text-zinc-600`}>
+                      <td className={`${td} whitespace-nowrap tabular-nums text-zinc-600`}>
                         {formatDate(r.dateFrom)}
                       </td>
                       <td className={`${td} text-right tabular-nums text-zinc-600`}>
@@ -170,7 +176,7 @@ export default async function DashboardPage() {
                       <td className={`${td} text-right`}>
                         <Link
                           href={`/dashboard/requests/${r.id}`}
-                          className="whitespace-nowrap font-semibold text-brand hover:underline"
+                          className="whitespace-nowrap font-semibold text-brand transition-colors hover:text-brand-dark hover:underline"
                         >
                           {r.status === "PENDING_BORROWER_SIGNATURE" ? "Sign →" : "View →"}
                         </Link>
@@ -187,16 +193,19 @@ export default async function DashboardPage() {
                 <li key={r.id}>
                   <Link
                     href={`/dashboard/requests/${r.id}`}
-                    className="block px-4 py-3 active:bg-zinc-50"
+                    className="block rounded-md px-4 py-3 transition-colors hover:bg-zinc-50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand active:bg-zinc-100"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <p className="font-medium text-zinc-900">{r.activity}</p>
+                      <p className="min-w-0 truncate font-medium text-zinc-900" title={r.activity}>
+                        {r.activity}
+                      </p>
                       <span className="text-brand" aria-hidden>
                         ›
                       </span>
                     </div>
-                    <p className="text-xs text-zinc-500">
+                    <p className="truncate text-xs tabular-nums text-zinc-500" title={r.venue}>
                       {r.reference} · {formatDate(r.dateFrom)}
+                      {r.venue ? ` · ${r.venue}` : ""}
                     </p>
                     <div className="mt-1.5">
                       <StatusBadge status={r.status} overdue={isOverdue(r)} />

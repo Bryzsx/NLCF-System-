@@ -2,7 +2,8 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { isOverdue, formatDate } from "@/lib/status";
-import { PageTitle, Panel } from "@/components/ui";
+import { PageTitle, Panel, EmptyState, btn, inputCls, th, td } from "@/components/ui";
+import { UsersIcon } from "@/components/icons";
 
 export const instant = false;
 
@@ -67,23 +68,20 @@ export default async function BorrowersPage({
         subtitle="Every member who has borrowed equipment, with their track record"
       />
 
-      <form className="mb-4 flex gap-2" action="/admin/borrowers">
+      <form className="mb-4 flex flex-wrap items-center gap-2" action="/admin/borrowers">
         <input
           name="q"
           defaultValue={query}
           placeholder="Search by name or email…"
-          className="w-full max-w-sm rounded border border-zinc-300 bg-white px-3 py-2 text-sm"
+          className={`${inputCls} min-h-10 w-full max-w-sm`}
         />
-        <button
-          type="submit"
-          className="rounded bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark"
-        >
+        <button type="submit" className={`${btn.primary} min-h-10`}>
           Search
         </button>
         {query && (
           <Link
             href="/admin/borrowers"
-            className="self-center text-sm text-zinc-500 hover:text-zinc-800"
+            className="inline-flex min-h-10 items-center rounded-md px-2 text-sm text-zinc-500 transition-colors hover:text-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
           >
             Clear
           </Link>
@@ -92,66 +90,81 @@ export default async function BorrowersPage({
 
       <Panel title="Borrowers" badge={`${rows.length} borrower(s)`}>
         {rows.length === 0 ? (
-          <p className="px-4 py-10 text-center text-sm text-zinc-500">
-            {query ? "No borrowers match that search." : "No one has borrowed equipment yet."}
-          </p>
+          <EmptyState
+            icon={<UsersIcon className="h-6 w-6" />}
+            title={query ? "No borrowers match that search" : "No borrowers yet"}
+            text={
+              query
+                ? "Try a different name or email, or clear the search."
+                : "No one has borrowed equipment yet."
+            }
+          />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-zinc-200 bg-zinc-50 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                  <th className="px-4 py-2.5">Borrower</th>
-                  <th className="px-4 py-2.5 text-right">Requests</th>
-                  <th className="px-4 py-2.5 text-right">Active</th>
-                  <th className="px-4 py-2.5 text-right">Returned</th>
-                  <th className="px-4 py-2.5 text-right">Return issues</th>
-                  <th className="px-4 py-2.5 text-right">Overdue now</th>
-                  <th className="px-4 py-2.5">Last request</th>
-                  <th className="px-4 py-2.5 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100">
-                {rows.map(({ u, total, returned, active, overdue, issues, last }) => (
-                  <tr key={u.id} className="hover:bg-zinc-50">
-                    <td className="px-4 py-2.5">
-                      <p className="font-medium text-zinc-900">{u.name ?? "—"}</p>
-                      <p className="text-xs text-zinc-500">{u.email}</p>
-                    </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{total}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{active}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{returned}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">
-                      {issues > 0 ? (
-                        <span className="font-semibold text-amber-700">{issues}</span>
-                      ) : (
-                        0
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">
-                      {overdue > 0 ? (
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">
-                          ⚠ {overdue}
-                        </span>
-                      ) : (
-                        0
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5 text-zinc-600">
-                      {last ? formatDate(last) : "—"}
-                    </td>
-                    <td className="px-4 py-2.5 text-right">
-                      <Link
-                        href={`/admin/borrowers/${u.id}`}
-                        className="font-semibold text-brand hover:underline"
-                      >
-                        History →
-                      </Link>
-                    </td>
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="border-b border-zinc-200 bg-zinc-50">
+                  <tr>
+                    <th className={th}>Borrower</th>
+                    <th className={`${th} text-right`}>Requests</th>
+                    <th className={`${th} text-right`}>Active</th>
+                    <th className={`${th} text-right`}>Returned</th>
+                    <th className={`${th} text-right`}>Return issues</th>
+                    <th className={`${th} text-right`}>Overdue now</th>
+                    <th className={th}>Last request</th>
+                    <th className={`${th} text-right`}>Action</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {rows.map(({ u, total, returned, active, overdue, issues, last }) => (
+                    <tr key={u.id} className="transition-colors hover:bg-zinc-50">
+                      <td className={td}>
+                        <p className="max-w-[16rem] truncate font-medium text-zinc-900" title={u.name ?? undefined}>
+                          {u.name ?? "—"}
+                        </p>
+                        <p className="max-w-[16rem] truncate text-xs text-zinc-500" title={u.email}>
+                          {u.email}
+                        </p>
+                      </td>
+                      <td className={`${td} text-right tabular-nums`}>{total}</td>
+                      <td className={`${td} text-right tabular-nums`}>{active}</td>
+                      <td className={`${td} text-right tabular-nums`}>{returned}</td>
+                      <td className={`${td} text-right tabular-nums`}>
+                        {issues > 0 ? (
+                          <span className="font-semibold text-amber-700">{issues}</span>
+                        ) : (
+                          0
+                        )}
+                      </td>
+                      <td className={`${td} text-right tabular-nums`}>
+                        {overdue > 0 ? (
+                          <span className="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">
+                            ⚠ {overdue}
+                          </span>
+                        ) : (
+                          0
+                        )}
+                      </td>
+                      <td className={`${td} whitespace-nowrap text-zinc-600`}>
+                        {last ? formatDate(last) : "—"}
+                      </td>
+                      <td className={`${td} whitespace-nowrap text-right`}>
+                        <Link
+                          href={`/admin/borrowers/${u.id}`}
+                          className="inline-flex min-h-10 items-center font-semibold text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                        >
+                          History →
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="border-t border-zinc-100 px-4 py-2 text-xs text-zinc-400 md:hidden print:hidden">
+              Scroll sideways to see every column →
+            </p>
+          </>
         )}
       </Panel>
     </div>

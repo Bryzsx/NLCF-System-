@@ -39,6 +39,12 @@ const CANCELLABLE = [
   "APPROVED",
 ];
 
+/** "What happens next" copy while the request sits at an approval step. */
+const PENDING_APPROVER_COPY: Record<string, string> = {
+  PENDING_MUSIC_APPROVAL: "Waiting for the Music Leader's approval",
+  PENDING_DIRECTOR_APPROVAL: "Waiting for the Worship Director's approval",
+};
+
 /** Today's date in the Philippines as YYYY-MM-DD (for date inputs). */
 function todayPH() {
   return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
@@ -90,6 +96,19 @@ export default async function RequestDetailPage({
     : formatDate(request.dateFrom);
   const itemCount = request.equipmentItems.reduce((n, i) => n + i.qty, 0);
 
+  /** Copy for an approval slot that isn't the current signer's turn yet. */
+  const waitingNote = (role: "MUSIC_LEADER" | "WORSHIP_DIRECTOR") => {
+    if (request.status === `PENDING_${role === "MUSIC_LEADER" ? "MUSIC" : "DIRECTOR"}_APPROVAL`) {
+      return "Pending approval…";
+    }
+    if (meta.failed) return "—";
+    if (request.status === "PENDING_BORROWER_SIGNATURE") {
+      return "Waiting for the borrower to sign first.";
+    }
+    if (role === "WORSHIP_DIRECTOR") return "Comes after the Music Leader signs.";
+    return "Not yet approved";
+  };
+
   return (
     <div className="mx-auto max-w-4xl">
       <PageTitle
@@ -129,7 +148,23 @@ export default async function RequestDetailPage({
       {/* ── What happens next ─────────────────────────── */}
       <div className="mb-6 space-y-3">
         {error === "sign" && (
-          <Alert tone="danger" title="A drawn signature is required to continue." />
+          <Alert
+            tone="danger"
+            title="A drawn signature is required to continue."
+            action={
+              <a href={mustApprove ? "#approve" : "#sign"} className={btn.primary}>
+                Go to signature ↓
+              </a>
+            }
+          >
+            Draw your signature in the box below, then press the sign button — everything else you
+            entered stays as it is.
+          </Alert>
+        )}
+        {error && error !== "sign" && (
+          <Alert tone="danger" title="Something didn't go through">
+            Please review this page and try again — nothing has been lost.
+          </Alert>
         )}
         {request.status === "REJECTED" && (
           <Alert tone="danger" title="This request was rejected">
@@ -160,6 +195,13 @@ export default async function RequestDetailPage({
             title={`Waiting for your approval as ${SIGNER_LABELS[pendingApproverRole!]}`}
             action={<a href="#approve" className={btn.primary}>Review &amp; sign ↓</a>}
           />
+        )}
+        {!mustSign && !mustApprove && PENDING_APPROVER_COPY[request.status] && (
+          <Alert tone="info" title={PENDING_APPROVER_COPY[request.status]}>
+            {isBorrower
+              ? "You've signed the agreement — an approver reviews it next, and you'll get a notification once it's approved."
+              : "The request is queued with the approver for this step."}
+          </Alert>
         )}
         {mustRelease && (
           <Alert
@@ -206,10 +248,10 @@ export default async function RequestDetailPage({
         <dl className="mt-6 grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2">
           <Detail label="Activity" value={request.activity} />
           <Detail label="Requesting Ministry / Group" value={request.ministry} />
-          <Detail label="Date of Use" value={dateRange} />
+          <Detail label="Date of Use" value={dateRange} tabular />
           <Detail label="Venue" value={request.venue} />
-          <Detail label="Setup Time" value={formatTime(request.setupTime)} />
-          <Detail label="Service Time" value={formatTime(request.serviceTime)} />
+          <Detail label="Setup Time" value={formatTime(request.setupTime)} tabular />
+          <Detail label="Service Time" value={formatTime(request.serviceTime)} tabular />
         </dl>
 
         <p className="mt-6 whitespace-pre-line rounded-md bg-zinc-50 px-4 py-3 text-sm leading-6 text-zinc-700">
@@ -228,7 +270,7 @@ export default async function RequestDetailPage({
                 <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
                   {CATEGORY_LABELS[cat]}
                 </p>
-                <table className="mt-1 w-full border-collapse text-sm">
+                <table className="mt-1 w-full min-w-[340px] border-collapse text-sm">
                   <thead>
                     <tr className="border-b border-zinc-300 text-left text-xs text-zinc-500">
                       <th className="w-12 py-2 pr-3 font-medium">Qty</th>
@@ -339,13 +381,7 @@ export default async function RequestDetailPage({
                         <input type="hidden" name="requestId" value={request.id} />
                       </SignaturePad>
                     ) : (
-                      <p className="text-sm italic text-zinc-500">
-                        {request.status === `PENDING_${role === "MUSIC_LEADER" ? "MUSIC" : "DIRECTOR"}_APPROVAL`
-                          ? "Pending approval…"
-                          : meta.failed
-                            ? "—"
-                            : "Not yet approved"}
-                      </p>
+                      <p className="text-sm italic text-zinc-500">{waitingNote(role)}</p>
                     )}
                   </div>
                 </div>
@@ -524,7 +560,7 @@ export default async function RequestDetailPage({
           )}
         </section>
 
-        <footer className="mt-8 border-t border-zinc-200 pt-4 text-center text-xs text-zinc-400">
+        <footer className="mt-8 border-t border-zinc-200 pt-4 text-center text-xs tabular-nums text-zinc-400">
           {request.reference} · Submitted {formatDate(request.createdAt)}
         </footer>
       </article>
@@ -543,7 +579,7 @@ function Timeline({ status }: { status: string }) {
         const done = !meta.failed && (meta.done || current > n);
         const active = !meta.failed && !meta.done && current === n;
         return (
-          <li key={step.key} className="relative flex flex-col items-center text-center">
+          <li key={step.key} className="relative flex min-w-0 flex-col items-center text-center">
             {i > 0 && (
               <span
                 aria-hidden
@@ -575,11 +611,21 @@ function Timeline({ status }: { status: string }) {
   );
 }
 
-function Detail({ label, value }: { label: string; value: string }) {
+function Detail({
+  label,
+  value,
+  tabular,
+}: {
+  label: string;
+  value: string;
+  tabular?: boolean;
+}) {
   return (
-    <div>
+    <div className="min-w-0">
       <dt className="text-xs text-zinc-500">{label}</dt>
-      <dd className="font-medium text-zinc-900">{value}</dd>
+      <dd className={`break-words font-medium text-zinc-900 ${tabular ? "tabular-nums" : ""}`}>
+        {value}
+      </dd>
     </div>
   );
 }

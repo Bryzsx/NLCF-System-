@@ -30,6 +30,10 @@ export default function RequestForm({
 }) {
   const [rows, setRows] = useState<Row[]>([{ ...EMPTY_ROW }]);
   const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+
+  /** Client-side date-range check — mirrors the server's `?error=dates` guard. */
+  const dateRangeError = !!dateTo && !!dateFrom && dateTo < dateFrom;
 
   const byName = new Map(inventory.map((i) => [i.name.trim().toLowerCase(), i]));
 
@@ -81,17 +85,20 @@ export default function RequestForm({
             <option value="Fair">Fair</option>
             <option value="Poor">Poor</option>
           </select>
+          <span className="col-start-1 row-start-2 self-center text-xs text-zinc-500 sm:hidden">
+            Condition
+          </span>
           <button
             type="button"
             onClick={() => removeRow(i)}
             aria-label={`Remove ${r.itemName || "row"}`}
-            className="col-start-3 row-start-1 rounded-md px-2 py-1.5 text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600 sm:col-start-auto sm:row-start-auto"
+            className="col-start-3 row-start-1 rounded-md px-2 py-1.5 text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500 sm:col-start-auto sm:row-start-auto"
           >
             ✕
           </button>
         </div>
         {note && (
-          <p className="ml-[72px] mt-1 text-xs text-amber-700">
+          <p className="ml-1 mt-1 text-xs text-amber-700 sm:ml-[72px]">
             ⚠ This item is {note} — the custodian will confirm availability.
           </p>
         )}
@@ -109,7 +116,11 @@ export default function RequestForm({
         ))}
       </datalist>
 
-      <Section step={1} title="Activity details" hint="What the equipment is for, and when and where it will be used.">
+      <Section
+        step={1}
+        title="Activity details"
+        hint="What the equipment is for, and when and where it will be used. Fields marked * are required."
+      >
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Activity" required>
             <input name="activity" required placeholder="e.g. NLCF San Vicente Church Anniversary" className={inputCls} />
@@ -133,8 +144,26 @@ export default function RequestForm({
               className={inputCls}
             />
           </Field>
-          <Field label="Until (for multi-day use)">
-            <input name="dateTo" type="date" min={dateFrom || undefined} className={inputCls} />
+          <Field
+            label="Until (for multi-day use)"
+            controlId="date-to"
+            hint={dateRangeError ? undefined : "Leave blank for a single-day borrow."}
+            error={
+              dateRangeError
+                ? "The “Until” date can't be earlier than the “Date of use”."
+                : undefined
+            }
+          >
+            <input
+              name="dateTo"
+              type="date"
+              min={dateFrom || undefined}
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              aria-invalid={dateRangeError || undefined}
+              aria-describedby={dateRangeError ? "date-to-error" : "date-to-hint"}
+              className={inputCls}
+            />
           </Field>
           <Field label="Setup time">
             <input name="setupTime" type="time" className={inputCls} />
@@ -170,7 +199,7 @@ export default function RequestForm({
                 <button
                   type="button"
                   onClick={() => addRow(cat)}
-                  className="rounded-md px-2 py-1 text-xs font-semibold text-brand hover:bg-brand/10"
+                  className="rounded-md px-2 py-1 text-xs font-semibold text-brand transition-colors hover:bg-brand/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
                   + Add {cat === "MUSICAL" ? "instrument" : "item"}
                 </button>
@@ -200,23 +229,60 @@ export default function RequestForm({
       </Section>
 
       <div className="flex flex-col-reverse items-stretch gap-3 rounded-lg border border-zinc-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-zinc-600">
-          <span className="font-semibold text-zinc-900">Next:</span> you&apos;ll read the terms and
-          sign the agreement on screen.
-        </p>
-        <CreateButton disabled={filled.length === 0} />
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+            <span
+              aria-hidden
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand text-[11px] font-bold text-white"
+            >
+              3
+            </span>
+            Step 3 — Sign the agreement
+          </p>
+          <p className="mt-1 text-sm text-zinc-600">
+            {dateRangeError ? (
+              <span className="font-medium text-red-600">
+                Fix the date range: “Until” can&apos;t be earlier than “Date of use”.
+              </span>
+            ) : filled.length === 0 ? (
+              <span className="font-medium text-amber-700">
+                Add at least one equipment item to continue.
+              </span>
+            ) : (
+              <>
+                <span className="font-semibold text-zinc-900">Next:</span> you&apos;ll read the terms
+                and sign the agreement on screen.
+              </>
+            )}
+          </p>
+        </div>
+        <CreateButton
+          disabled={filled.length === 0 || dateRangeError}
+          disabledReason={
+            dateRangeError
+              ? "Fix the date range first"
+              : "Add at least one equipment item"
+          }
+        />
       </div>
     </form>
   );
 }
 
-function CreateButton({ disabled }: { disabled: boolean }) {
+function CreateButton({
+  disabled,
+  disabledReason,
+}: {
+  disabled: boolean;
+  disabledReason?: string;
+}) {
   const { pending } = useFormStatus();
   return (
     <button
       type="submit"
       disabled={disabled || pending}
-      title={disabled ? "Add at least one equipment item" : undefined}
+      aria-busy={pending}
+      title={disabled ? disabledReason : undefined}
       className={`${btn.success} px-6! py-2.5!`}
     >
       {pending ? "Creating…" : "Create Request →"}
@@ -254,18 +320,47 @@ function Section({
 function Field({
   label,
   required,
+  controlId,
+  hint,
+  error,
   children,
 }: {
   label: string;
   required?: boolean;
+  controlId?: string;
+  hint?: string;
+  error?: string;
   children: React.ReactNode;
 }) {
   return (
     <label className="block">
       <span className="mb-1 block text-xs font-medium text-zinc-600">
-        {label} {required && <span className="text-red-500">*</span>}
+        {label}{" "}
+        {required && (
+          <>
+            <span className="text-red-500" aria-hidden>
+              *
+            </span>
+            <span className="sr-only">(required)</span>
+          </>
+        )}
       </span>
       {children}
+      {error ? (
+        <span
+          id={controlId ? `${controlId}-error` : undefined}
+          className="mt-1 block text-xs font-medium text-red-600"
+        >
+          {error}
+        </span>
+      ) : hint ? (
+        <span
+          id={controlId ? `${controlId}-hint` : undefined}
+          className="mt-1 block text-xs text-zinc-400"
+        >
+          {hint}
+        </span>
+      ) : null}
     </label>
   );
 }

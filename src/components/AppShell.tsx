@@ -119,7 +119,10 @@ export default async function AppShell({
             className="h-9 w-9 rounded-full object-cover ring-2 ring-white/70"
           />
           <p className="text-sm font-bold tracking-wide sm:text-base">
-            NLCF <span className="font-normal text-white/85">| Worship Ministry</span>
+            NLCF{" "}
+            <span className="hidden font-normal text-white/85 sm:inline">
+              | Worship Ministry
+            </span>
           </p>
         </div>
         <div className="flex items-center gap-3">
